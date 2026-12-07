@@ -31,6 +31,7 @@ services:
         source: /proc
         target: /host/proc
         read_only: true
+    networks: [wifi-portal]
     x-casaos:
       envs:
         - container: OMADA_URL
@@ -71,6 +72,12 @@ services:
         source: /var/run/docker.sock
         target: /var/run/docker.sock
         read_only: true
+    networks: [wifi-portal]
+
+# Eigen netwerk, zodat de portal de proxy bij naam vindt (in het standaard 'bridge'-netwerk kan dat niet).
+networks:
+  wifi-portal:
+    name: wifi-portal
 
 
 x-casaos:

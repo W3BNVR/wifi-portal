@@ -17,6 +17,7 @@ services:
       - ./data:/data          # config.json, state.json, portal.db, secret.key, netmap/
       - ./backup:/backup      # kopie van elke backup (optioneel; weglaten = alleen in ./data/backups)
       - /proc:/host/proc:ro   # NetMap, alleen-lezen (optioneel)
+    networks: [wifi-portal]
 
   # Alleen-lezen toegang tot Docker voor NetMap: alleen containers en netwerken opvragen, niets wijzigen.
   # Geen poort naar buiten: alleen containers van deze app (de portal) kunnen erbij.
@@ -31,4 +32,10 @@ services:
       POST: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [wifi-portal]
+
+# Eigen netwerk, zodat de portal de proxy bij naam vindt.
+networks:
+  wifi-portal:
+    name: wifi-portal
 
