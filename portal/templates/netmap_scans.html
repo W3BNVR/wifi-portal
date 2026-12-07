@@ -3,7 +3,7 @@
 {% block pagetitle %}Scans &amp; status{% endblock %}
 {% block body %}
 {% if err %}
-<section class="card"><h2>NetMap is niet bereikbaar</h2><p>{{ err }}</p><p><a href="{{ url_for('nm_conn') }}">Naar NetMap → Koppelingen</a></p></section>
+<section class="card"><h2>NetMap is (nog) niet beschikbaar</h2><p>{{ err }}</p><p><a href="{{ url_for('nm_conn') }}">Naar NetMap → Koppelingen</a></p></section>
 {% else %}
 <div class="nmk">
   <div class="card k"><span class="kl">Status</span>

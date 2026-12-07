@@ -72,12 +72,9 @@ Runtime-data (`data/`: config, sleutelstatus, database, sessiesleutel) staat bui
 
 ## NetMap (netwerkkaart)
 
-In de map [`netmap/`](netmap/) staat NetMap: een aparte container die een interactieve kaart tekent van
-het hele netwerk (Omada-sites, SD-WAN, switches, AP's, clients, Docker-containers, Homey/Zigbee/Thread
-en MQTT). In de portal staat hij in de zijbalk onder **NetMap**: kaart, scans & status, kaartinstellingen
-en koppelingen. De portal praat via een proxy met de container (`NETMAP_URL`, standaard
-`http://10.0.0.2:8102`, ook in te stellen op de pagina Koppelingen), zodat je maar één keer inlogt.
-Installatie en instellingen: zie [`netmap/README.md`](netmap/README.md).
+De portal heeft een ingebouwde netwerkkaart: **NetMap** in de zijbalk (kaart, scans & status, kaartinstellingen
+en koppelingen). Hij draait in dezelfde container, gebruikt dezelfde Omada-gegevens en bewaart alles in
+`/data/netmap`; er is geen extra container of poort nodig. Zie [`portal/netmap/README.md`](portal/netmap/README.md).
 
 ## Homey-widget
 

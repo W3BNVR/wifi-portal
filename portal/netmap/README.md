@@ -1,6 +1,12 @@
-# netmap – Netwerkkaart voor Omada
+# NetMap – netwerkkaart voor Omada
 
-Een container die het Omada-netwerk één keer per week (of op de knop **Nu synchroniseren**) in kaart brengt. Het resultaat is een interactieve webpagina:
+NetMap is onderdeel van de wifi-portal: hij draait in dezelfde container als interne dienst (de portal start
+hem zelf en herstart hem als hij stopt) en staat in de zijbalk onder **NetMap**. Hij gebruikt dezelfde
+Omada-gegevens als de portal (`OMADA_URL`, `OMADA_CLIENT_ID`, `OMADA_CLIENT_SECRET`); alles wat anders moet
+(andere Omada-app, Homey, MQTT, Docker) stel je in bij **NetMap → Koppelingen**. Gegevens staan in
+`/data/netmap` (settings.json, history.json, snapshots/).
+
+NetMap brengt het Omada-netwerk één keer per week (of op de knop **Nu synchroniseren**) in kaart brengt. Het resultaat is een interactieve webpagina:
 
 - **een vlak per locatie** (Omada-site) met één **boom**: internet (wolk) → gateway → switch (met poortvakjes) → AP/apparaat → client
 - **elk bedraad apparaat heeft een eigen rechte lijn** vanaf zijn eigen poort; lijnen kruisen of overlappen elkaar niet. **Alleen wifi** gebruikt schuine stippellijnen vanaf de EAP.
@@ -11,10 +17,10 @@ Een container die het Omada-netwerk één keer per week (of op de knop **Nu sync
 - details per apparaat (poortoverzicht met wie erop zit), zoeken, VLAN-filters, export als PNG.
 
 ## Docker, IoT en MQTT
-- **Docker (NAS1)**: alle containers per Docker-netwerk, gepubliceerde poorten, health, verwijzingen in de config en **live verbindingen** (een paar metingen per scan via /proc): container→container in het paneel, container↔apparaat zichtbaar zodra je een container (of apparaat) aanklikt. Toegang via een alleen-lezen socket-proxy (`netmap-docker-proxy`, alleen containers/netwerken, geen POST/exec).
+- **Docker**: alle containers per Docker-netwerk, gepubliceerde poorten, health, verwijzingen in de config en **live verbindingen** (een paar metingen per scan via /proc): container→container in het paneel, container↔apparaat zichtbaar zodra je een container (of apparaat) aanklikt. Toegang via een alleen-lezen socket-proxy (alleen containers/netwerken, geen POST/exec).
 - **Zigbee (Homey)**: elk apparaat met router/eindapparaat, de route vanaf de coördinator en het aantal **hops**.
 - **Thread / Matter (Homey)**: de mesh met linkkwaliteit (lijndikte), hops vanaf de border router, slapende apparaten en Matter via wifi.
-- **MQTT**: de broker op Homey; met een eigen alleen-lezen MQTT-account (`mqtt.env`: MQTT_HOST, MQTT_PORT, MQTT_USER, MQTT_PASSWORD) ook alle bronnen/topics en welk apparaat of welke container erachter zit.
+- **MQTT**: de broker op Homey; met een eigen alleen-lezen MQTT-account (in te stellen bij Koppelingen) ook alle bronnen/topics en welk apparaat of welke container erachter zit.
 
 ## Lagen (aan/uit bovenaan)
 - **ACL's**: matrix 'van VLAN → naar VLAN' (toegestaan / geblokkeerd / alleen antwoordverkeer) met regelnummers, uitzonderingen als pijlen tussen apparaten, en per apparaat 'Mag X naar …?' met protocol en poort. Bron: Omada (gateway-, switch- en EAP-ACL's, IP-groepen) naast `acl.json` van de wifi-portal.
@@ -30,20 +36,25 @@ Optioneel worden de namen uit de wifi-portal database gebruikt (alleen lezen). S
 
 > SD-WAN-groepen zijn alleen leesbaar als de Open API-app in Omada de rol *Administrator* heeft met toegang tot alle sites. Zonder die rechten meldt netmap dat onder **Meldingen**.
 
-## Installatie (ZimaOS / Docker)
-```sh
-mkdir -p /DATA/AppData/netmap/data
-cat > /DATA/AppData/netmap/omada.env <<EOF
-OMADA_URL=https://10.0.0.2:8043
-OMADA_CLIENT_ID=...
-OMADA_CLIENT_SECRET=...
-EOF
-chmod 600 /DATA/AppData/netmap/omada.env
-docker compose up -d --build
-```
-De webpagina staat op poort **8102**. Bij de eerste start draait er meteen een scan.
+## Installatie
+Niets extra's: NetMap zit in het image `ghcr.io/w3bnvr/wifi-portal`. Bij de eerste start draait er meteen een scan.
 
-## Instellingen (in de webpagina)
+Optioneel, voor Docker op de kaart: een alleen-lezen socket-proxy naast de portal en `/proc` van de host
+alleen-lezen in de portal-container, bv. in je compose:
+```yaml
+  wifi-portal:
+    volumes:
+      - /proc:/host/proc:ro
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    environment: { CONTAINERS: 1, NETWORKS: 1, POST: 0 }
+    volumes: [ "/var/run/docker.sock:/var/run/docker.sock:ro" ]
+```
+en dan bij **Koppelingen → Docker**: `http://docker-proxy:2375`, het IP en de naam van de host en `/host/proc`.
+
+Wil je toch een losse NetMap-container gebruiken, zet dan `NETMAP_URL` in de portal; de interne dienst start dan niet.
+
+## Instellingen (NetMap → Kaartinstellingen)
 - Dag en tijd van de wekelijkse scan
 - `remote_sites`: externe locaties, bv.
   `{"name": "Tweede huis", "label": "SD-WAN", "via": "ToTweedeHuis", "subnets": ["10.10.0.0/24"], "hosts": [{"name": "NAS2", "ip": "10.10.0.2"}]}`
@@ -52,4 +63,4 @@ De webpagina staat op poort **8102**. Bij de eerste start draait er meteen een s
 
 ## Ontwikkelen
 `python tools/mock_scan.py /tmp/demo` maakt twee demo-scans met nagebootste API-antwoorden. Start daarna met
-`NETMAP_DATA=/tmp/demo NETMAP_NO_SCHEDULER=1 flask --app app/main run`.
+`NETMAP_DATA=/tmp/demo NETMAP_NO_SCHEDULER=1 flask --app app/main run` (vanuit `portal/netmap/`).

@@ -1,18 +1,25 @@
 """NetMap in de wifi-portal.
 
-- /netmap/…        doorgeefluik (proxy) naar de netmap-container: de kaart draait zo binnen de portal,
-                   achter de portal-login (één keer inloggen) en zonder dat poort 8102 open hoeft.
+NetMap is onderdeel van de portal: de code staat in netmap/ en draait als interne dienst in dezelfde
+container (de portal start hem zelf op 127.0.0.1:8102 en herstart hem als hij stopt). Gegevens staan in
+<DATA_DIR>/netmap. Alleen als NETMAP_URL is gezet gebruikt de portal een losse NetMap-container.
+
+- /netmap/…        de kaart zelf, via de portal (achter de portal-login, geen eigen poort nodig)
 - /nm/kaart        de kaart in de portal-opmaak
 - /nm/scans        status, 'nu synchroniseren' en de momentopnames
 - /nm/instellingen planning, scanopties, eigen namen, verborgen apparaten, uplinks, externe locaties, poortkoppelingen
-- /nm/koppelingen  Omada, Homey, MQTT, Docker (+ adres/wachtwoord van netmap zelf) met verbindingstest
+- /nm/koppelingen  Omada, Homey, MQTT, Docker met verbindingstest
 
-Alle instellingen worden in netmap zelf bewaard (settings.json); de portal leest en schrijft ze via de netmap-API.
+Alle instellingen staan in <DATA_DIR>/netmap/settings.json; de portal leest en schrijft ze via de NetMap-API.
 Geheimen (secret, token, wachtwoord) komen nooit terug naar de browser.
 """
 import json
 import os
 import re
+import socket
+import subprocess
+import sys
+import threading
 import time
 from urllib.parse import urlparse
 
@@ -23,7 +30,12 @@ import app as A
 import extras as X
 
 app = A.app
-DEFAULT_URL = os.environ.get("NETMAP_URL", "http://10.0.0.2:8102")
+EXTERNAL = os.environ.get("NETMAP_URL", "").strip().rstrip("/")   # alleen voor een losse NetMap-container
+PORT = int(os.environ.get("NETMAP_PORT", "8102"))
+URL = EXTERNAL or f"http://127.0.0.1:{PORT}"
+NM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "netmap", "app")
+NM_DATA = os.path.join(os.environ.get("DATA_DIR", "/data"), "netmap")
+ENGINE = {"proc": None, "since": None, "starts": 0, "error": ""}
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers", "transfer-encoding",
        "upgrade", "content-encoding", "content-length", "www-authenticate"}
 DAYS = [("ma", "maandag"), ("di", "dinsdag"), ("wo", "woensdag"), ("do", "donderdag"), ("vr", "vrijdag"),
@@ -37,20 +49,90 @@ GROUPS = [  # (groep, titel, uitleg, [(veld, label, soort, hint)])
     ("mqtt", "MQTT-broker", "Een eigen alleen-lezen account; netmap luistert alleen mee, publiceert nooit.",
      [("host", "Host", "text", "10.0.50.2"), ("port", "Poort", "number", "1883"), ("user", "Gebruiker", "text", ""),
       ("password", "Wachtwoord", "secret", ""), ("seconds", "Meeluisteren (seconden)", "number", "10")]),
-    ("docker", "Docker (NAS1)", "Alleen-lezen socket-proxy; containers, netwerken en live verbindingen via /proc.",
+    ("docker", "Docker", "Alleen-lezen socket-proxy (bv. tecnativa/docker-socket-proxy); containers, netwerken en live verbindingen via /proc. Leeg laten = geen Docker op de kaart.",
      [("api", "Docker-API (proxy)", "url", "http://netmap-docker-proxy:2375"), ("host_ip", "IP van de Docker-host", "text", "10.0.0.2"),
       ("host_name", "Naam van de Docker-host", "text", "NAS1"), ("samples", "Metingen van live verbindingen", "number", "4"),
       ("proc", "Pad naar /proc van de host", "text", "/host/proc")]),
 ]
 SCAN_FIELDS = [("offline_days", "Offline apparaten tonen tot", "number", "30", "dagen"),
                ("keep_snapshots", "Momentopnames bewaren", "number", "52", "stuks"),
-               ("wifiportal_db", "Database van de wifi-portal (voor namen en ACL)", "text", "/wifiportal/portal.db", "")]
+               ("wifiportal_db", "Database van de wifi-portal (voor namen en ACL)", "text", "/data/portal.db", "")]
 MAC_RE = re.compile(r"([0-9A-Fa-f]{2}[-:]?){5}[0-9A-Fa-f]{2}")
+
+
+# ------------------------------------------------------------------ interne NetMap-dienst
+def _port_open():
+    try:
+        socket.create_connection(("127.0.0.1", PORT), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def _ensure_deps():
+    """paho-mqtt zit in het image; bij een opstelling die pakketten bij het starten installeert halen we hem zelf."""
+    try:
+        import paho.mqtt.client  # noqa: F401
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir", "paho-mqtt"],
+                       capture_output=True, timeout=300)
+
+
+def _spawn():
+    os.makedirs(NM_DATA, exist_ok=True)
+    log = os.path.join(NM_DATA, "netmap.log")
+    if os.path.exists(log) and os.path.getsize(log) > 2_000_000:
+        os.replace(log, log + ".1")
+    env = dict(os.environ, NETMAP_DATA=NM_DATA, PYTHONUNBUFFERED="1")
+    env.setdefault("WIFIPORTAL_DB", os.path.join(os.environ.get("DATA_DIR", "/data"), "portal.db"))
+    for k in ("NETMAP_PASSWORD", "GUNICORN_CMD_ARGS"):
+        env.pop(k, None)
+    with open(log, "ab") as fh:
+        return subprocess.Popen([sys.executable, "-m", "gunicorn", "-b", f"127.0.0.1:{PORT}", "-w", "1", "--threads", "4",
+                                 "--timeout", "120", "main:app"], cwd=NM_DIR, env=env, stdout=fh,
+                                stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def _supervise():
+    _ensure_deps()
+    while True:
+        try:
+            p = ENGINE["proc"]
+            if ENGINE["error"].startswith("NetMap stopte") and ENGINE["since"] and time.time() - ENGINE["since"] > 90 \
+                    and _port_open():
+                ENGINE["error"] = ""
+            if not _port_open() and (p is None or p.poll() is not None):
+                if p is not None:
+                    ENGINE["error"] = f"NetMap stopte (code {p.returncode}); opnieuw gestart"
+                ENGINE["proc"], ENGINE["since"] = _spawn(), time.time()
+                ENGINE["starts"] += 1
+        except Exception as e:  # nooit de portal laten vallen
+            ENGINE["error"] = f"NetMap starten mislukt: {e}"
+        time.sleep(15)
+
+
+def start_engine():
+    if EXTERNAL or os.environ.get("PORTAL_NO_SYNC") == "1" or os.environ.get("NETMAP_DISABLE") == "1":
+        return
+    if not os.path.isfile(os.path.join(NM_DIR, "main.py")):
+        ENGINE["error"] = f"NetMap-code ontbreekt ({NM_DIR})"
+        return
+    threading.Thread(target=_supervise, name="netmap", daemon=True).start()
+
+
+def _down_msg():
+    if EXTERNAL:
+        return f"NetMap niet bereikbaar op {EXTERNAL}"
+    if ENGINE["error"]:
+        return ENGINE["error"]
+    if ENGINE["since"] and time.time() - ENGINE["since"] < 60:
+        return "NetMap start nog op; probeer het over een halve minuut opnieuw"
+    return "NetMap draait niet (zie netmap/netmap.log in de datamap)"
 
 
 # ------------------------------------------------------------------ verbinding met netmap
 def conf():
-    return {"url": (X.cfg_get("netmap_url", "") or DEFAULT_URL).rstrip("/"), "password": X.cfg_get("netmap_password", "")}
+    return {"url": URL, "password": os.environ.get("NETMAP_PASSWORD", "") if EXTERNAL else ""}
 
 
 def nm(method, path, timeout=20, **kw):
@@ -63,9 +145,9 @@ def nm_json(method, path, **kw):
     try:
         r = nm(method, path, **kw)
     except requests.RequestException as e:
-        raise RuntimeError(f"NetMap niet bereikbaar op {conf()['url']} ({type(e).__name__})")
+        raise RuntimeError(_down_msg())
     if r.status_code == 401:
-        raise RuntimeError("NetMap vraagt om een wachtwoord; vul het in bij NetMap → Koppelingen")
+        raise RuntimeError("NetMap vraagt om een wachtwoord (NETMAP_PASSWORD)")
     try:
         j = r.json()
     except ValueError:
@@ -103,9 +185,8 @@ def netmap_proxy(path):
                timeout=120 if path.startswith("api/") else 30)
     except requests.RequestException:
         if path.startswith("api/"):
-            return jsonify(error="NetMap niet bereikbaar", msg="NetMap niet bereikbaar"), 502
-        return render_template("error.html", error=f"NetMap is niet bereikbaar op {conf()['url']}. "
-                                                   "Controleer het adres bij NetMap → Koppelingen."), 502
+            return jsonify(error=_down_msg(), msg=_down_msg()), 502
+        return render_template("error.html", error=_down_msg()), 502
     resp = Response(r.content, r.status_code, [(k, v) for k, v in r.headers.items() if k.lower() not in HOP])
     resp.headers["Cache-Control"] = "no-store" if path.startswith("api/") or not path else "max-age=300"
     return resp
@@ -225,11 +306,6 @@ def nm_settings():
 def nm_conn():
     if request.method == "POST":
         f = request.form
-        X.cfg_set(netmap_url=(f.get("nm_url") or "").strip().rstrip("/"))
-        if f.get("nm_pw_clear"):
-            X.cfg_set(netmap_password="")
-        elif f.get("nm_pw"):
-            X.cfg_set(netmap_password=f.get("nm_pw"))
         conn = {}
         for grp, _t, _u, fields in GROUPS:
             g = {}
@@ -257,7 +333,7 @@ def nm_conn():
         s = nm_json("GET", "/api/settings", timeout=8)
     except RuntimeError as e:
         err = str(e)
-    return render_template("netmap_conn.html", s=s, err=err, groups=GROUPS, c=conf(), default_url=DEFAULT_URL)
+    return render_template("netmap_conn.html", s=s, err=err, groups=GROUPS, eng=engine_info())
 
 
 @app.post("/nm/test/<grp>")
@@ -271,7 +347,7 @@ def nm_test(grp):
         try:
             st = nm_json("GET", "/api/status", timeout=8)
             return jsonify(ok=True, ms=int((time.time() - t0) * 1000),
-                           msg=f"NetMap bereikbaar · {st.get('snapshots', 0)} momentopnames · volgende scan {str(st.get('next_run', '')).replace('T', ' ')}")
+                           msg=f"NetMap draait · {st.get('snapshots', 0)} momentopnames · volgende scan {str(st.get('next_run', '')).replace('T', ' ')}")
         except RuntimeError as e:
             return jsonify(ok=False, msg=str(e))
     try:
@@ -279,3 +355,26 @@ def nm_test(grp):
         return jsonify(nm_json("POST", f"/api/test/{grp}", json=body, timeout=40))
     except RuntimeError as e:
         return jsonify(ok=False, msg=str(e))
+
+
+def engine_info():
+    p = ENGINE["proc"]
+    return {"external": EXTERNAL, "url": URL, "up": _port_open() if not EXTERNAL else None,
+            "pid": p.pid if p and p.poll() is None else None, "since": ENGINE["since"], "starts": ENGINE["starts"],
+            "error": ENGINE["error"], "data": NM_DATA}
+
+
+@app.post("/nm/herstart")
+@A.login_required
+def nm_restart():
+    p = ENGINE["proc"]
+    if EXTERNAL or not p or p.poll() is not None:
+        flash("NetMap kan alleen herstart worden als de portal hem zelf heeft gestart.", "err")
+    else:
+        p.terminate()
+        ENGINE["error"] = ""
+        flash("NetMap wordt herstart; over een halve minuut is hij weer bereikbaar.", "ok")
+    return redirect(url_for("nm_conn"))
+
+
+start_engine()

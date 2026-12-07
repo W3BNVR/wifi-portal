@@ -5,9 +5,9 @@
 {% block body %}
 {% if err %}
 <section class="card nmerr">
-  <h2>{{ ic.i('alert', 20, 'cwarn') }} NetMap is niet bereikbaar</h2>
+  <h2>{{ ic.i('alert', 20, 'cwarn') }} NetMap is (nog) niet beschikbaar</h2>
   <p>{{ err }}</p>
-  <p><a href="{{ url_for('nm_conn') }}">Controleer het adres bij NetMap → Koppelingen</a></p>
+  <p><a href="{{ url_for('nm_conn') }}">Status bij NetMap → Koppelingen</a></p>
 </section>
 {% else %}
 <div class="nmbar">
