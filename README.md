@@ -74,7 +74,8 @@ Runtime-data (`data/`: config, sleutelstatus, database, sessiesleutel) staat bui
 
 De portal heeft een ingebouwde netwerkkaart: **NetMap** in de zijbalk (kaart, scans & status, kaartinstellingen
 en koppelingen). Hij draait in dezelfde container, gebruikt dezelfde Omada-gegevens en bewaart alles in
-`/data/netmap`; er is geen extra container of poort nodig. Zie [`portal/netmap/README.md`](portal/netmap/README.md).
+`/data/netmap`. Voor Docker op de kaart staat in de compose-bestanden een kleine alleen-lezen
+`docker-proxy` (tecnativa/docker-socket-proxy) mee, zonder poort naar buiten; laat hem weg als je dat niet wilt. Zie [`portal/netmap/README.md`](portal/netmap/README.md).
 
 ## Homey-widget
 

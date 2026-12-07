@@ -18,6 +18,8 @@ services:
       OMADA_WEB_USER: ""
       OMADA_WEB_PASS: ""
       PORTAL_PASSWORD: ""
+      DOCKER_API: http://docker-proxy:2375
+      HOST_PROC: /host/proc
     volumes:
       - type: bind
         source: /DATA/AppData/wifi-portal/data
@@ -25,6 +27,11 @@ services:
       - type: bind
         source: /DATA/Backup/wifiportal
         target: /backup
+      - type: bind
+        source: /proc
+        target: /host/proc
+        read_only: true
+    networks: [default, dockerproxy]
     x-casaos:
       envs:
         - container: OMADA_URL
@@ -47,6 +54,29 @@ services:
           description: { en_us: "Settings, database, API token" }
         - container: /backup
           description: { en_us: "Copy of every nightly backup" }
+        - container: /host/proc
+          description: { en_us: "Host /proc, read-only (NetMap: live connections between containers)" }
+
+  # Read-only Docker access for NetMap (list containers and networks only). No published port,
+  # internal network only: just the portal can reach it.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: wifi-portal-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      NETWORKS: "1"
+      POST: "0"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: true
+    networks: [dockerproxy]
+
+networks:
+  dockerproxy:
+    internal: true
 
 x-casaos:
   architectures: [amd64, arm64]

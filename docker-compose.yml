@@ -10,6 +10,30 @@ services:
     ports:
       - "8098:8080"
     env_file: .env            # zie .env.example
+    environment:
+      DOCKER_API: http://docker-proxy:2375   # NetMap: containers op de kaart (via de proxy hieronder)
+      HOST_PROC: /host/proc                  # NetMap: live verbindingen tussen containers
     volumes:
-      - ./data:/data          # config.json, state.json, portal.db, secret.key
+      - ./data:/data          # config.json, state.json, portal.db, secret.key, netmap/
       - ./backup:/backup      # kopie van elke backup (optioneel; weglaten = alleen in ./data/backups)
+      - /proc:/host/proc:ro   # NetMap, alleen-lezen (optioneel)
+    networks: [default, dockerproxy]
+
+  # Alleen-lezen toegang tot Docker voor NetMap: alleen containers en netwerken opvragen, niets wijzigen.
+  # Geen poort naar buiten en een intern netwerk zonder internet; alleen de portal kan erbij.
+  # Geen Docker op de kaart nodig? Laat deze service en DOCKER_API/HOST_PROC hierboven weg.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: wifi-portal-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [dockerproxy]
+
+networks:
+  dockerproxy:
+    internal: true

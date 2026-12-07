@@ -39,18 +39,10 @@ Optioneel worden de namen uit de wifi-portal database gebruikt (alleen lezen). S
 ## Installatie
 Niets extra's: NetMap zit in het image `ghcr.io/w3bnvr/wifi-portal`. Bij de eerste start draait er meteen een scan.
 
-Optioneel, voor Docker op de kaart: een alleen-lezen socket-proxy naast de portal en `/proc` van de host
-alleen-lezen in de portal-container, bv. in je compose:
-```yaml
-  wifi-portal:
-    volumes:
-      - /proc:/host/proc:ro
-  docker-proxy:
-    image: tecnativa/docker-socket-proxy:latest
-    environment: { CONTAINERS: 1, NETWORKS: 1, POST: 0 }
-    volumes: [ "/var/run/docker.sock:/var/run/docker.sock:ro" ]
-```
-en dan bij **Koppelingen → Docker**: `http://docker-proxy:2375`, het IP en de naam van de host en `/host/proc`.
+Docker op de kaart: de compose-bestanden van de portal (`docker-compose.yml`, `zimaos-compose.yml`) starten
+er een alleen-lezen `docker-proxy` naast (alleen containers en netwerken opvragen, geen poort naar buiten,
+intern netwerk) en geven de portal `/proc` van de host alleen-lezen voor de live verbindingen. Het IP en de
+naam van de host vul je in bij **Koppelingen → Docker**.
 
 Wil je toch een losse NetMap-container gebruiken, zet dan `NETMAP_URL` in de portal; de interne dienst start dan niet.
 
