@@ -63,7 +63,26 @@ ENV_FIRST = {"omada", "homey", "mqtt", "docker"}   # koppelingen: de omgeving va
 LOCKED = {x.strip() for x in os.environ.get("NETMAP_LOCKED", "").split(",") if x.strip()}   # door de portal gezet
 
 
+def _clean(grp, env, v):
+    """Veelgemaakte invoerfouten opvangen: spaties en aanhalingstekens eromheen, adres zonder http(s)://."""
+    if v is None:
+        return None
+    v = str(v).strip()
+    while len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+        v = v[1:-1].strip()
+    if v and env in ("OMADA_URL", "HOMEY_URL", "DOCKER_API") and "://" not in v:
+        v = ("https://" if env == "OMADA_URL" else "http://") + v
+    if v and env == "MQTT_HOST":
+        v = v.split("://")[-1].rstrip("/")
+    return v
+
+
 def _pick(grp, stored, envv, env=""):
+    stored, envv = _clean(grp, env, stored), _clean(grp, env, envv)
+    return _pick_raw(grp, stored, envv, env)
+
+
+def _pick_raw(grp, stored, envv, env=""):
     """(waarde, bron): koppelingen eerst uit de omgeving (oude opgeslagen waarde als terugval), scanopties eerst uit de instelling.
     Omada: de OMADA_*-waarden van de portal zijn alleen een standaard (bron 'portal'); NETMAP_OMADA_* in Docker is leidend."""
     has_s, has_e = stored not in (None, ""), envv not in (None, "")
