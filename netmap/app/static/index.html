@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Netwerkkaart</title>
+<link rel="icon" href="static/icons/home-signal.svg">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="static/icons/home-signal.svg" alt=""> Netwerkkaart</div>
+  <select id="snap" title="Momentopname"></select>
+  <button id="sync" class="primary">Nu synchroniseren</button>
+  <span id="status" class="muted"></span>
+  <div class="spacer"></div>
+  <input id="search" type="search" placeholder="Zoek naam, IP of MAC" autocomplete="off">
+  <label class="tog"><input type="checkbox" id="t-offline"> Toon offline</label>
+  <label class="tog"><input type="checkbox" id="t-diff" checked> Wijzigingen</label>
+  <button id="fit" title="Passend maken">Passend</button>
+  <button id="png" title="Opslaan als afbeelding">PNG</button>
+  <button id="settings-btn" title="Instellingen">Instellingen</button>
+</header>
+<div id="vlans" class="chips"></div>
+<main>
+  <svg id="map" xmlns="http://www.w3.org/2000/svg"><defs id="defs"><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#c58af9" stroke-width="1.6"/></marker><marker id="arrow-acl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="context-stroke" stroke-width="1.6"/></marker></defs><g id="vp"></g></svg>
+  <div id="timeline" class="hidden"></div>
+  <aside id="panel">
+    <nav class="tabs">
+      <button data-tab="details" class="on">Details</button>
+      <button data-tab="changes">Wijzigingen <span id="n-changes" class="badge"></span></button>
+      <button data-tab="notes">Bevindingen <span id="n-notes" class="badge"></span></button>
+    </nav>
+    <section id="tab-details" class="tab on"><p class="muted"></p><div id="summary"></div></section>
+    <section id="tab-changes" class="tab"></section>
+    <section id="tab-notes" class="tab"></section>
+  </aside>
+</main>
+<div id="empty" class="hidden"><div><h2>Nog geen scan</h2><p>De eerste scan loopt of is nog niet gestart.</p></div></div>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h3>Instellingen</h3>
+    <div class="row">
+      <label>Wekelijkse scan op
+        <select id="s-day"><option value="ma">maandag</option><option value="di">dinsdag</option><option value="wo">woensdag</option><option value="do">donderdag</option><option value="vr">vrijdag</option><option value="za">zaterdag</option><option value="zo">zondag</option></select>
+      </label>
+      <label>om <input id="s-time" type="time" required></label>
+    </div>
+    <label>Overige instellingen (JSON)
+      <textarea id="s-json" spellcheck="false" rows="16"></textarea>
+    </label>
+    <details><summary>Uitleg</summary>
+      <ul class="help">
+        <li><code>remote_sites</code>: locaties die niet in Omada staan. Voorbeeld:<br><code>{"name": "Tweede huis", "label": "SD-WAN", "via": "ToTweedeHuis", "subnets": ["10.10.0.0/24"], "hosts": [{"name": "NAS2", "ip": "10.10.0.2"}]}</code><br>De hosts worden bij elke scan gepingd; zo zie je of de tunnel werkt.</li>
+        <li><code>uplinks</code>: corrigeer een verkeerde uplink: <code>{"02-00-00-00-00-03": {"uplink": "02-00-00-00-00-02", "port": "14"}}</code></li>
+        <li><code>names</code>: eigen namen per MAC. <code>hide</code>: lijst MAC-adressen die je niet wilt zien.</li>
+      </ul>
+    </details>
+    <p id="s-err" class="err"></p>
+    <div class="row end">
+      <button value="cancel" formnovalidate>Annuleren</button>
+      <button id="s-save" class="primary" value="default">Opslaan</button>
+    </div>
+  </form>
+</dialog>
+<script src="static/app.js"></script>
+<script src="static/panels.js"></script>
+<script src="static/layers.js"></script>
+<script src="static/insight.js"></script>
+</body>
+</html>

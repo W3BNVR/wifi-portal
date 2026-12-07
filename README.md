@@ -70,6 +70,15 @@ een gewone Omada-gebruiker nodig (`OMADA_WEB_USER` / `OMADA_WEB_PASS`, optioneel
 
 Runtime-data (`data/`: config, sleutelstatus, database, sessiesleutel) staat buiten git.
 
+## NetMap (netwerkkaart)
+
+In de map [`netmap/`](netmap/) staat NetMap: een aparte container die een interactieve kaart tekent van
+het hele netwerk (Omada-sites, SD-WAN, switches, AP's, clients, Docker-containers, Homey/Zigbee/Thread
+en MQTT). In de portal staat hij in de zijbalk onder **NetMap**: kaart, scans & status, kaartinstellingen
+en koppelingen. De portal praat via een proxy met de container (`NETMAP_URL`, standaard
+`http://10.0.0.2:8102`, ook in te stellen op de pagina Koppelingen), zodat je maar één keer inlogt.
+Installatie en instellingen: zie [`netmap/README.md`](netmap/README.md).
+
 ## Homey-widget
 
 `homey-widget/` is een Homey Pro-app met een dashboardwidget *Wifi-apparaat aanmelden*:
