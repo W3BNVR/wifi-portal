@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Kaartinstellingen{% endblock %}
+{% block body %}
+{% if err %}
+<section class="card"><h2>NetMap is niet bereikbaar</h2><p>{{ err }}</p><p><a href="{{ url_for('nm_conn') }}">Naar NetMap → Koppelingen</a></p></section>
+{% else %}
+{% set si = (s.connections_info or {}).get('scan', {}) %}
+<form method="post" class="nmform">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="g2">
+  <section class="card">
+    <h2>{{ ic.i('clock', 20) }} Planning</h2>
+    <div class="inline">Elke
+      <select name="day">{% for k, n in days %}<option value="{{ k }}" {{ 'selected' if (s.schedule.day or 'zo')[:2] == k }}>{{ n }}</option>{% endfor %}</select>
+      om <input type="time" name="time" value="{{ s.schedule.time or '03:30' }}" required>
+    </div>
+    <p class="muted">NetMap scant één keer per week automatisch. Tussendoor scannen kan altijd via <a href="{{ url_for('nm_scans') }}">Scans &amp; status</a>.</p>
+  </section>
+  <section class="card">
+    <h2>{{ ic.i('sliders', 20) }} Scanopties</h2>
+    {% for k, label, kind, hint, unit in fields %}{% set i = si.get(k, {}) %}
+    <label class="fl"><span>{{ label }}</span>
+      <span class="inline"><input type="{{ kind }}" name="scan_{{ k }}" value="{{ i.value if i.source == 'instelling' else '' }}"
+        placeholder="{{ i.value or hint }}{{ ' (standaard)' if i.source != 'instelling' }}" {{ 'min=1' if kind == 'number' }}> {{ unit }}</span></label>
+    {% endfor %}
+    {% set pv = (si.get('probe', {}).value or '1')|string|lower %}
+    <label class="chk"><input type="checkbox" name="scan_probe" value="1" {{ 'checked' if pv not in ('0','false','nee','no') }}>
+      Apparaten pingen tijdens de scan <span class="muted">(alleen ping, nooit poortscans)</span></label>
+  </section>
+</div>
+
+<div class="g2">
+  <section class="card">
+    <h2>{{ ic.i('log', 20) }} Eigen namen</h2>
+    <p class="muted">Eén per regel: <code>MAC = naam</code>. Gaat voor op de namen uit Omada en de wifi-portal.</p>
+    <textarea name="names" rows="8" spellcheck="false">{% for m, n in (s.names or {}).items() %}{{ m }} = {{ n }}
+{% endfor %}</textarea>
+  </section>
+  <section class="card">
+    <h2>{{ ic.i('x-circle', 20) }} Verborgen apparaten</h2>
+    <p class="muted">Eén MAC-adres per regel; tekst na <code>#</code> is een notitie. Deze apparaten tekent NetMap niet.</p>
+    <textarea name="hide" rows="8" spellcheck="false">{% for m in (s.hide or []) %}{{ m }}
+{% endfor %}</textarea>
+  </section>
+</div>
+
+<section class="card">
+  <h2>{{ ic.i('router', 20) }} Uplinks corrigeren</h2>
+  <p class="muted">Als LLDP of Omada een apparaat aan de verkeerde switch of poort hangt. Eén per regel: <code>MAC-apparaat =&gt; MAC-switch poort 12</code> (poort mag weg).</p>
+  <textarea name="uplinks" rows="4" spellcheck="false">{% for m, u in (s.uplinks or {}).items() %}{{ m }} => {{ u.uplink }}{{ ' poort ' ~ u.port if u.port }}
+{% endfor %}</textarea>
+</section>
+
+<section class="card">
+  <h2>{{ ic.i('home-wifi', 20) }} Externe locaties</h2>
+  <p class="muted">Locaties die niet in Omada staan (bv. via SD-WAN of VPN). De hosts worden bij elke scan gepingd, zo zie je of de tunnel werkt.</p>
+  {% set rs = s.remote_sites or [] %}
+  <div class="rsl">
+  {% for r in rs + [{}] %}{% set i = loop.index0 %}
+    <fieldset class="rs {{ 'new' if not r }}">
+      <legend>{{ r.name or 'Nieuwe locatie' }}</legend>
+      <div class="rsg">
+        <label class="fl"><span>Naam</span><input type="text" name="rs_name_{{ i }}" value="{{ r.name or '' }}" placeholder="bv. Van Embden"></label>
+        <label class="fl"><span>Label</span><input type="text" name="rs_label_{{ i }}" value="{{ r.label or '' }}" placeholder="SD-WAN"></label>
+        <label class="fl"><span>Via (tunnel/VPN-naam)</span><input type="text" name="rs_via_{{ i }}" value="{{ r.via or '' }}" placeholder="ToVanEmbden"></label>
+        <label class="fl"><span>Subnetten</span><input type="text" name="rs_subnets_{{ i }}" value="{{ (r.subnets or [])|join(', ') }}" placeholder="10.10.0.0/24"></label>
+      </div>
+      <label class="fl"><span>Hosts om te pingen <span class="muted">(één per regel: naam = IP)</span></span>
+        <textarea name="rs_hosts_{{ i }}" rows="3" spellcheck="false">{% for h in (r.hosts or []) %}{{ h.name }} = {{ h.ip }}
+{% endfor %}</textarea></label>
+      {% if r %}<label class="chk"><input type="checkbox" name="rs_del_{{ i }}" value="1"> Deze locatie verwijderen</label>{% endif %}
+    </fieldset>
+  {% endfor %}
+  </div>
+  <input type="hidden" name="rs_count" value="{{ rs|length }}">
+</section>
+
+<section class="card">
+  <h2>{{ ic.i('link', 20) }} Poortkoppelingen <span class="muted">· geavanceerd</span></h2>
+  <p class="muted">Leg zelf vast wat er op een poort zit als NetMap het niet kan afleiden. JSON: <code>{"MAC of naam van switch/gateway": {"5": "MAC of naam van apparaat"}}</code></p>
+  <textarea name="port_map" rows="5" spellcheck="false">{{ (s.port_map or {})|tojson(indent=2) if s.port_map else '' }}</textarea>
+</section>
+
+<div class="savebar"><button>{{ ic.i('check', 16) }} Opslaan</button>
+  <span class="muted">Wijzigingen zie je na de volgende scan. Ook in de kaart zelf (knop Instellingen) kun je dit als JSON aanpassen.</span></div>
+</form>
+{% endif %}
+<style>
+  .nmform h2 { display:flex; gap:8px; align-items:center }
+  .g2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
+  .fl { display:grid; gap:4px; margin:8px 0 } .fl > span:first-child { font-size:14px; font-weight:500 }
+  .chk { display:flex; gap:8px; align-items:center; margin-top:10px }
+  .nmform textarea { width:100%; font:13px/1.5 ui-monospace,Menlo,monospace }
+  .nmform input[type=number] { width:110px }
+  .rsl { display:grid; grid-template-columns:repeat(auto-fill,minmax(420px,1fr)); gap:14px }
+  .rs { border:1px solid var(--line); border-radius:12px; padding:6px 14px 12px; margin:0 }
+  .rs.new { border-style:dashed } .rs legend { font-weight:600; padding:0 6px }
+  .rsg { display:grid; grid-template-columns:1fr 1fr; gap:0 12px }
+  .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; padding:12px 0; background:var(--bg) }
+  .savebar button { display:inline-flex; gap:6px; align-items:center; padding:10px 18px }
+  @media (max-width:900px) { .g2, .rsg { grid-template-columns:1fr } .rsl { grid-template-columns:1fr } }
+</style>
+{% endblock %}

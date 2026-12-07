@@ -187,6 +187,11 @@
   <a class="nl {{ 'on' if ep == 'acl_page' }}" href="{{ url_for('acl_page') }}">{{ ic.i('layers') }}VLAN's &amp; ACL</a>
   <a class="nl {{ 'on' if ep == 'maintenance' }}" data-nohash="backup" href="{{ url_for('maintenance') }}">{{ ic.i('wrench') }}Onderhoud</a>
   <a class="nl" data-hash="backup" data-ep="{{ ep }}" href="{{ url_for('maintenance') }}#backup">{{ ic.i('database') }}Back-ups</a>
+  <div class="sg">NetMap</div>
+  <a class="nl {{ 'on' if ep == 'nm_map' }}" href="{{ url_for('nm_map') }}">{{ ic.i('map') }}Netwerkkaart</a>
+  <a class="nl {{ 'on' if ep == 'nm_scans' }}" href="{{ url_for('nm_scans') }}">{{ ic.i('activity') }}Scans &amp; status</a>
+  <a class="nl {{ 'on' if ep == 'nm_settings' }}" href="{{ url_for('nm_settings') }}">{{ ic.i('sliders') }}Kaartinstellingen</a>
+  <a class="nl {{ 'on' if ep == 'nm_conn' }}" href="{{ url_for('nm_conn') }}">{{ ic.i('plug') }}Koppelingen</a>
   <div class="sbfoot">Wifi-portal · Omada</div>
 </aside>
 <div class="scrim" onclick="document.body.classList.remove('sbopen')"></div>

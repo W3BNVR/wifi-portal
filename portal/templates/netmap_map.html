@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Netwerkkaart{% endblock %}
+{% block topmeta %}{% if st %}{% if st.running %}scan loopt…{% elif st.last_ok %}laatste scan {{ (st.last_ok * 1000)|ago }}{% endif %}{% endif %}{% endblock %}
+{% block body %}
+{% if err %}
+<section class="card nmerr">
+  <h2>{{ ic.i('alert', 20, 'cwarn') }} NetMap is niet bereikbaar</h2>
+  <p>{{ err }}</p>
+  <p><a href="{{ url_for('nm_conn') }}">Controleer het adres bij NetMap → Koppelingen</a></p>
+</section>
+{% else %}
+<div class="nmbar">
+  <span class="muted">{% if st.running %}<span class="spin"></span> Scan loopt…{% elif st.last_error %}<span class="cerr">Laatste scan mislukt: {{ st.last_error }}</span>{% else %}{{ st.snapshots }} momentopnames · volgende scan {{ st.next_run|replace('T', ' ') }}{% endif %}</span>
+  <span class="grow"></span>
+  <a class="btn-o" href="{{ url_for('nm_scans') }}">{{ ic.i('activity', 16) }} Scans &amp; status</a>
+  <a class="btn-o" href="{{ url_for('nm_settings') }}">{{ ic.i('sliders', 16) }} Instellingen</a>
+  <a class="btn-o" href="{{ url_for('netmap_proxy') }}" target="_blank" rel="noopener">{{ ic.i('external', 16) }} Volledig scherm</a>
+</div>
+<iframe class="nmframe" src="{{ url_for('netmap_proxy') }}" title="Netwerkkaart"></iframe>
+{% endif %}
+<style>
+  main { max-width:none }
+  .nmbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:-6px 0 12px }
+  .nmbar .grow { flex:1 }
+  .btn-o { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border-radius:10px; border:1px solid var(--line);
+    background:var(--card); color:var(--ink); text-decoration:none; font-weight:500; font-size:14px; white-space:nowrap }
+  .btn-o:hover { border-color:var(--acc); color:var(--acc) }
+  .nmframe { display:block; width:100%; height:calc(100vh - 68px - 26px - 52px - 24px); min-height:520px; border:1px solid var(--line);
+    border-radius:14px; background:#fff; box-shadow:var(--soft) }
+  .cerr { color:var(--err) } .cwarn { color:var(--warn) }
+  .nmerr h2 { display:flex; gap:8px; align-items:center }
+  .spin { display:inline-block; width:11px; height:11px; border:2px solid var(--line); border-top-color:var(--acc); border-radius:50%; animation:sp 1s linear infinite; vertical-align:-1px }
+  @keyframes sp { to { transform:rotate(360deg) } }
+  @media (max-width:1000px) { .nmframe { height:calc(100vh - 60px - 18px - 100px) } }
+</style>
+{% endblock %}

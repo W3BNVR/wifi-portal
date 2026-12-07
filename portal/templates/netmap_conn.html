@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Koppelingen{% endblock %}
+{% block body %}
+<form method="post" class="nmform" autocomplete="off">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+
+<section class="card">
+  <div class="ch"><h2>{{ ic.i('home-wifi', 20) }} NetMap-container</h2>
+    <button type="button" class="ghost2" data-test="netmap">{{ ic.i('activity', 16) }} Testen</button></div>
+  <p class="muted">Waar de portal NetMap kan bereiken. De kaart loopt via de portal, dus je hoeft maar één keer in te loggen.</p>
+  <div class="cg">
+    <label class="fl"><span>Adres</span><input type="url" name="nm_url" value="{{ c.url if c.url != default_url else '' }}" placeholder="{{ default_url }} (standaard)"></label>
+    <label class="fl"><span>Wachtwoord <span class="muted">(alleen als NETMAP_PASSWORD is gezet)</span></span>
+      <input type="password" name="nm_pw" placeholder="{{ '•••••••• (ingesteld, leeg laten = houden)' if c.password else 'niet ingesteld' }}" autocomplete="new-password">
+      {% if c.password %}<label class="chk sm"><input type="checkbox" name="nm_pw_clear" value="1"> wissen</label>{% endif %}</label>
+  </div>
+  <p class="res" data-res="netmap"></p>
+</section>
+
+{% if err %}
+<section class="card"><h2>NetMap is niet bereikbaar</h2><p>{{ err }}</p><p class="muted">Pas hierboven het adres aan en sla op; daarna verschijnen de koppelingen van NetMap.</p></section>
+{% else %}
+{% for grp, title, help, fields in groups %}{% set inf = (s.connections_info or {}).get(grp, {}) %}
+<section class="card">
+  <div class="ch"><h2>{{ ic.i({'omada':'router','homey':'home-wifi','mqtt':'activity','docker':'database'}[grp], 20) }} {{ title }}</h2>
+    <button type="button" class="ghost2" data-test="{{ grp }}">{{ ic.i('activity', 16) }} Testen</button></div>
+  <p class="muted">{{ help }}</p>
+  <div class="cg">
+  {% for key, label, kind, hint in fields %}{% set i = inf.get(key, {}) %}
+    <label class="fl"><span>{{ label }}
+        <span class="src {{ i.source }}" title="{{ i.env }}">{{ {'instelling':'hier ingesteld','omgeving':'uit ' ~ i.env,'leeg':'niet ingesteld'}[i.source] }}</span></span>
+      {% if kind == 'secret' %}
+      <input type="password" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}" autocomplete="new-password"
+        placeholder="{{ '•••••••• (ingesteld, leeg laten = houden)' if i.set else 'niet ingesteld' }}">
+      {% if i.source == 'instelling' %}<label class="chk sm"><input type="checkbox" name="{{ grp }}_{{ key }}_clear" value="1"> wissen (dan geldt {{ i.env }})</label>{% endif %}
+      {% else %}
+      <input type="{{ 'number' if kind == 'number' else 'text' }}" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}"
+        value="{{ i.value if i.source == 'instelling' else '' }}" placeholder="{{ (i.value ~ ' (uit ' ~ i.env ~ ')') if i.source == 'omgeving' else hint }}">
+      {% endif %}
+    </label>
+  {% endfor %}
+  </div>
+  <p class="res" data-res="{{ grp }}"></p>
+</section>
+{% endfor %}
+{% endif %}
+
+<div class="savebar"><button>{{ ic.i('check', 16) }} Opslaan</button>
+  <span class="muted">Leeg veld = de waarde uit de omgeving van de container (.env) gebruiken. Geheimen worden nooit getoond. Geldt vanaf de volgende scan.</span></div>
+</form>
+<style>
+  .nmform h2 { display:flex; gap:8px; align-items:center; margin:0 }
+  .ch { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px }
+  .cg { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:4px 16px }
+  .fl { display:grid; gap:4px; margin:8px 0 } .fl > span:first-child { font-size:14px; font-weight:500; display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  .src { font-size:11.5px; font-weight:500; padding:1px 8px; border-radius:99px; background:var(--hover); color:var(--mute) }
+  .src.instelling { color:var(--acc); background:color-mix(in srgb,var(--acc) 12%,var(--card)) }
+  .src.leeg { color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--card)) }
+  .chk { display:flex; gap:6px; align-items:center } .chk.sm { font-size:13px; color:var(--mute) }
+  .ghost2 { display:inline-flex; gap:6px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line) }
+  .ghost2:hover { border-color:var(--acc); color:var(--acc); filter:none }
+  .res { margin:6px 0 0; font-size:14px } .res:empty { display:none }
+  .res.ok { color:var(--ok) } .res.bad { color:var(--err) }
+  .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; padding:12px 0; background:var(--bg) }
+  .savebar button { display:inline-flex; gap:6px; align-items:center; padding:10px 18px }
+</style>
+<script>
+document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
+  const g = b.dataset.test, out = document.querySelector(`[data-res="${g}"]`), body = {};
+  document.querySelectorAll(`[data-g="${g}"]`).forEach(i => { if (i.value) body[i.dataset.k] = i.value; });
+  out.className = 'res'; out.textContent = 'Bezig met testen…'; b.disabled = true;
+  try {
+    const r = await fetch('{{ url_for("nm_test", grp="X") }}'.replace('/X', '/' + g), {method:'POST', credentials:'same-origin',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+    const j = await r.json();
+    out.className = 'res ' + (j.ok ? 'ok' : 'bad');
+    out.textContent = (j.ok ? '✓ ' : '✗ ') + (j.msg || (j.ok ? 'Gelukt' : 'Mislukt')) + (j.ms !== undefined ? ` (${j.ms} ms)` : '');
+  } catch (e) { out.className = 'res bad'; out.textContent = '✗ ' + e; }
+  b.disabled = false;
+});
+</script>
+{% endblock %}

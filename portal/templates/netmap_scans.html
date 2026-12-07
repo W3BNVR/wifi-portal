@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Scans &amp; status{% endblock %}
+{% block body %}
+{% if err %}
+<section class="card"><h2>NetMap is niet bereikbaar</h2><p>{{ err }}</p><p><a href="{{ url_for('nm_conn') }}">Naar NetMap → Koppelingen</a></p></section>
+{% else %}
+<div class="nmk">
+  <div class="card k"><span class="kl">Status</span>
+    <span class="kv" id="st-run">{% if st.running %}<span class="spin"></span> Scan loopt{% elif st.last_error %}<span class="cerr">Mislukt</span>{% else %}<span class="cok">Gereed</span>{% endif %}</span>
+    <span class="muted">{% if st.last_error %}{{ st.last_error }}{% elif st.last_ok %}laatste geslaagde scan {{ (st.last_ok * 1000)|ago }}{% else %}nog geen scan{% endif %}</span></div>
+  <div class="card k"><span class="kl">Volgende geplande scan</span><span class="kv">{{ st.next_run|replace('T', ' ') }}</span>
+    <span class="muted">elke {{ days.get((st.schedule.day or 'zo')[:2], st.schedule.day) }} om {{ st.schedule.time }} · <a href="{{ url_for('nm_settings') }}">wijzigen</a></span></div>
+  <div class="card k"><span class="kl">Momentopnames</span><span class="kv">{{ st.snapshots }}</span>
+    <span class="muted">elke scan wordt bewaard; oudste vervallen vanzelf</span></div>
+</div>
+
+<section class="card">
+  <div class="ch"><h2>{{ ic.i('activity', 20) }} Momentopnames</h2>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button {{ 'disabled' if st.running }}>{{ ic.i('zap', 16) }} Nu synchroniseren</button></form></div>
+  <table class="mt"><thead><tr><th>Wanneer</th><th>Aanleiding</th><th class="r">Locaties</th><th class="r">Netwerkapparaten</th><th class="r">Clients</th><th class="r">Online</th><th class="r">Fouten</th></tr></thead><tbody>
+  {% for x in snaps %}
+    <tr><td class="nw">{{ (x.ts * 1000)|ago }}</td><td class="muted">{{ x.trigger or '—' }}</td>
+      <td class="r">{{ x.sites }}</td><td class="r">{{ x.devices }}</td><td class="r">{{ x.clients }}</td><td class="r">{{ x.online }}</td>
+      <td class="r {{ 'cerr' if x.errors }}">{{ x.errors }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Nog geen momentopnames.</td></tr>{% endfor %}
+  </tbody></table>
+  <p class="muted">Een momentopname bekijk en vergelijk je op de <a href="{{ url_for('nm_map') }}">Netwerkkaart</a> (keuzelijst linksboven, tabblad Wijzigingen).</p>
+</section>
+{% endif %}
+<style>
+  .nmk { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px }
+  .k { display:flex; flex-direction:column; gap:3px } .kl { color:var(--mute); font-size:14px } .kv { font-size:24px; font-weight:700 }
+  .ch { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px } .ch h2 { margin:0; display:flex; gap:8px; align-items:center }
+  .ch button { display:inline-flex; gap:6px; align-items:center }
+  table.mt { width:100%; border-collapse:collapse; font-size:14px }
+  .mt th { text-align:left; font-weight:500; color:var(--mute); font-size:13px; padding:7px 8px; border-bottom:1px solid var(--line) }
+  .mt td { padding:8px; border-bottom:1px solid var(--line) } .mt tr:last-child td { border-bottom:0 }
+  .r { text-align:right } .nw { white-space:nowrap } .cerr { color:var(--err) } .cok { color:var(--ok) }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--acc); border-radius:50%; animation:sp 1s linear infinite }
+  @keyframes sp { to { transform:rotate(360deg) } }
+  @media (max-width:900px) { .nmk { grid-template-columns:1fr } }
+</style>
+{% if st and st.running %}<script>setTimeout(()=>location.reload(), 5000)</script>{% endif %}
+{% endblock %}
