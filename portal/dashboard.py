@@ -105,6 +105,48 @@ def when(ts):
     return time.strftime("%d-%m %H:%M", lt)
 
 
+# titel + kleur per soort gebeurtenis (voor 'Recente gebeurtenissen')
+KIND_TITLE = {"nieuw": ("Nieuw apparaat", "info"), "offline": ("Apparaat offline", "err"), "online": ("Apparaat online", "ok"),
+              "gast": ("Gasttoegang", "info"), "verlopen": ("Sleutel verlopen", "warn"), "pauze": ("Internetpauze", "warn"),
+              "acl": ("ACL", "info"), "fout": ("Fout", "err"), "hersteld": ("Hersteld", "ok"), "vlan": ("VLAN gewijzigd", "info"),
+              "naam": ("Naam gewijzigd", "info"), "auto-gekoppeld": ("Sleutel gekoppeld", "ok"), "ap-lock": ("AP vastgezet", "info"),
+              "ap-scan": ("AP-scan", "info"), "bind": ("Sleutel gekoppeld", "ok"), "new_key": ("Nieuwe sleutel", "info"),
+              "api_new": ("Nieuwe sleutel (Homey)", "info"), "move": ("Sleutel naar ander VLAN", "info"),
+              "rekey": ("Nieuwe sleutel uitgegeven", "info"), "unbind": ("Sleutel losgekoppeld", "warn"),
+              "own_key": ("Eigen sleutel gemaakt", "ok"), "delete": ("Sleutel verwijderd", "warn"),
+              "client_vlan": ("VLAN aangepast", "info"), "client": ("Apparaat aangepast", "info"),
+              "guest_new": ("Gasttoegang gemaakt", "ok"), "guest_delete": ("Gasttoegang ingetrokken", "warn"),
+              "client_extra": ("Apparaatinstelling", "info"), "api_guest": ("Gasttoegang (Homey)", "ok"),
+              "api_pause": ("Internetpauze (Homey)", "warn"), "maintenance": ("Onderhoud", "info"),
+              "acl_page": ("ACL", "info"), "acl_confirm": ("ACL bevestigd", "ok"), "client_aplock": ("AP-instelling", "info")}
+
+
+@app.context_processor
+def _omada_status():
+    """Voor de statuspil in de bovenbalk: is de laatste meting van de monitor vers?"""
+    ts = X.CACHE.get("ts") or 0
+    age = time.time() - ts if ts else None
+    return {"omada_ok": age is not None and age < 180, "omada_age": int(age) if age is not None else None}
+
+
+def _vlan_wrong(cl, inv):
+    """Apparaten in een ander VLAN dan de VLAN-regels verwachten (zelfde logica als Onderhoud → VLAN-check)."""
+    try:
+        c, sid, pid, prof, nets, vname, st = A.context()
+        rules = X.parse_vlan_rules(X.cfg_get("vlan_rules", X.DEFAULT_VLAN_RULES), nets)
+        ov_all = A.overrides()
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for x in cl:
+        mac = norm_mac(x["mac"])
+        exp, why = X.expected_vlan(x, inv.get(mac, {}), ov_all.get(mac, {}), rules)
+        vid = x.get("vid")
+        if exp and vid and exp["vlan"] != vid:
+            out.append({"mac": mac, "name": X.dev_name(mac, x, inv), "now": vname.get(vid, vid), "exp": exp["name"]})
+    return sorted(out, key=lambda w: w["name"].lower())
+
+
 KIND_ICON = {"nieuw": "🆕", "offline": "🔴", "online": "🟢", "gast": "🎟️", "verlopen": "⌛", "pauze": "⏸️",
              "acl": "🧱", "fout": "⚠️", "hersteld": "♻️", "vlan": "🔀", "naam": "✏️", "auto-gekoppeld": "🔗"}
 
@@ -178,13 +220,15 @@ def dashboard():
         d = inv.get(e["mac"] or "", {})
         e["who"] = d.get("name") or d.get("hostname") or e["mac"] or ""
         e["icon"] = KIND_ICON.get(e["kind"], "🔧" if e.get("source") == "portal" else "•")
+        e["title"], e["tone"] = KIND_TITLE.get(e["kind"], (e["kind"].replace("_", " ").capitalize(), "info"))
         evs.append(e)
-        if len(evs) >= 9:
+        if len(evs) >= 7:
             break
 
     s24, s7 = series(24), series(24 * 7)
+    vwrong = _vlan_wrong(act, inv)
     return render_template(
         "dashboard.html", err=err, online=len(act), wifi=wifi, wired=len(act) - wifi, total=len(inv),
-        pending=pending, crit=crit, crit_off=[x for x in crit if not x["online"]], weak=weak, thr=thr,
+        pending=pending, vwrong=vwrong, crit=crit, crit_off=[x for x in crit if not x["online"]], weak=weak, thr=thr,
         guests=guests, paused=ex["paused"], new24=new24, vlans=vlans, aps=aps, top=top, has_rate=has_rate,
         evs=evs, s24=s24, s7=s7, has_traffic=any(p[4] for p in s7 if p[4]), rate=_rate, when=when, cache_age=int(now - X.CACHE["ts"]) if X.CACHE["ts"] else None)
