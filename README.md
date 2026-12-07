@@ -1,4 +1,5 @@
 # Wifi-portal voor Omada (PPSK)
+<img width="1691" height="1292" alt="image" src="https://github.com/user-attachments/assets/ca2b776b-30bc-4b46-a7ed-c834bb6f36cb" />
 
 Kleine webportal om wifi-apparaten te beheren via de **Omada Open API**: elk apparaat een eigen
 PPSK-sleutel, gekoppeld aan één MAC-adres, in het juiste VLAN. Alles (sites, SSID's, VLAN's,
