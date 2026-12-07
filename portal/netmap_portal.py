@@ -50,7 +50,7 @@ GROUPS = [  # (groep, titel, uitleg, [(veld, label, soort, hint)])
      [("host", "Host", "text", "10.0.50.2"), ("port", "Poort", "number", "1883"), ("user", "Gebruiker", "text", ""),
       ("password", "Wachtwoord", "secret", ""), ("seconds", "Meeluisteren (seconden)", "number", "10")]),
     ("docker", "Docker", "Alleen-lezen socket-proxy (bv. tecnativa/docker-socket-proxy); containers, netwerken en live verbindingen via /proc. Leeg laten = geen Docker op de kaart.",
-     [("api", "Docker-API (proxy)", "url", "http://netmap-docker-proxy:2375"), ("host_ip", "IP van de Docker-host", "text", "10.0.0.2"),
+     [("api", "Docker-API (proxy)", "url", "http://wifi-portal-docker-proxy:2375"), ("host_ip", "IP van de Docker-host", "text", "10.0.0.2"),
       ("host_name", "Naam van de Docker-host", "text", "NAS1"), ("samples", "Metingen van live verbindingen", "number", "4"),
       ("proc", "Pad naar /proc van de host", "text", "/host/proc")]),
 ]
@@ -85,6 +85,15 @@ def _spawn():
         os.replace(log, log + ".1")
     env = dict(os.environ, NETMAP_DATA=NM_DATA, PYTHONUNBUFFERED="1")
     env.setdefault("WIFIPORTAL_DB", os.path.join(os.environ.get("DATA_DIR", "/data"), "portal.db"))
+    # Docker-proxy uit de compose van de portal en /proc van de host: vanzelf gebruiken als ze er zijn.
+    if not env.get("DOCKER_API"):
+        try:
+            socket.gethostbyname("wifi-portal-docker-proxy")
+            env["DOCKER_API"] = "http://wifi-portal-docker-proxy:2375"
+        except OSError:
+            pass
+    if not env.get("HOST_PROC") and os.path.isdir("/host/proc/1"):
+        env["HOST_PROC"] = "/host/proc"
     for k in ("NETMAP_PASSWORD", "GUNICORN_CMD_ARGS"):
         env.pop(k, None)
     with open(log, "ab") as fh:
