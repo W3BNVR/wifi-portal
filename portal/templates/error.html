@@ -1,6 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}Wifi-toegang{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block body %}
-<header><h1>Wifi-toegang</h1><nav><a href="{{ url_for('index') }}">Opnieuw</a><a href="{{ url_for('setup') }}">Instellingen</a></nav></header>
 <div class="flash err">Kan Omada niet bereiken: {{ error }}</div>
 {% endblock %}

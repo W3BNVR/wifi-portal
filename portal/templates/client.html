@@ -1,9 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}<span class="ico big">{{ icon }}</span> {{ info.name or info.hostName or mac }}{% endblock %}
 {% block body %}
-<header>
-  <h1><span class="ico big">{{ icon }}</span> {{ info.name or info.hostName or mac }}</h1>
-  <nav><a href="{{ url_for('all_clients') }}">Alle apparaten</a><a href="{{ url_for('logbook') }}">Logboek</a><a href="{{ url_for('index') }}">Sleutels</a></nav>
-</header>
 
 <section class="card">
   <div><span class="dot {{ 'on' if info.active }}"></span> {{ 'Online' if info.active else 'Offline' }}

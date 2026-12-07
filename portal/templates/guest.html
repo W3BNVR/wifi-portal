@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block pagetitle %}Gastsleutel{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block body %}
 <style>
@@ -13,7 +14,6 @@
     .gcard { border:2px solid #000; margin-top:20mm } .gcard dt { color:#444 }
   }
 </style>
-<header class="noprint"><h1>Gastsleutel</h1><nav><a href="{{ url_for('index') }}#gast">Overzicht</a></nav></header>
 
 <div class="gcard">
   <h1>Welkom! 📶</h1>

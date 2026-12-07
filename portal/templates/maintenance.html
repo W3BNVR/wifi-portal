@@ -1,9 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}Onderhoud{% endblock %}
 {% block body %}
-<header>
-  <h1>Onderhoud</h1>
-  <nav><a href="{{ url_for('index') }}">Sleutels</a><a href="{{ url_for('all_clients') }}">Alle apparaten</a><a href="{{ url_for('acl_page') }}">ACL</a></nav>
-</header>
 
 <section class="card" id="signaal">
   <h2>Zwak signaal <span class="muted">· {{ weak|length }} apparaat/apparaten onder {{ thr }} dBm</span></h2>

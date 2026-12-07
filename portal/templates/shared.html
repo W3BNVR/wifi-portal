@@ -1,9 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}Gedeelde sleutel “{{ e.name }}”{% endblock %}
 {% block body %}
-<header>
-  <h1>Gedeelde sleutel “{{ e.name }}”</h1>
-  <nav><a href="{{ url_for('index') }}">Sleutels</a><a href="{{ url_for('all_clients') }}">Alle apparaten</a></nav>
-</header>
 
 <section class="card">
   <p><strong>{{ e.name }}</strong> · {{ vlan_name }} · profiel {{ prof_name }}</p>

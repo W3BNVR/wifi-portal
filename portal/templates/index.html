@@ -1,9 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}WiFi-sleutels &amp; QR-codes{% endblock %}
 {% block body %}
-<header>
-  <h1>Wifi-toegang</h1>
-  <nav><a href="{{ url_for('all_clients') }}">Alle apparaten</a><a href="{{ url_for('logbook') }}">Logboek</a><a href="{{ url_for('maintenance') }}">Onderhoud</a><a href="{{ url_for('acl_page') }}">ACL</a><a href="{{ url_for('setup') }}">Instellingen</a><a href="{{ url_for('logout') }}">Uitloggen</a></nav>
-</header>
 
 <div class="cols">
 <div class="main">

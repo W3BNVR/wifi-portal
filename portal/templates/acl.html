@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block pagetitle %}ACL tussen VLAN's{% endblock %}
 {% block body %}
 <style>
   table.mx { border-collapse:collapse; width:100%; font-size:13px }
@@ -11,10 +12,6 @@
   .rule:first-child { border-top:0 }
   .pol0 { color:var(--err) } .pol1 { color:var(--ok) }
 </style>
-<header>
-  <h1>ACL tussen VLAN's</h1>
-  <nav><a href="{{ url_for('index') }}">Sleutels</a><a href="{{ url_for('all_clients') }}">Alle apparaten</a><a href="{{ url_for('maintenance') }}">Onderhoud</a></nav>
-</header>
 
 <section class="card">
   <h2>Status

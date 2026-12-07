@@ -1,7 +1,7 @@
 {% extends "base.html" %}
+{% block pagetitle %}{{ e.name }}{% endblock %}
 {% block mainclass %}narrow{% endblock %}
 {% block body %}
-<header><h1>{{ e.name }}</h1><nav><a href="{{ url_for('index') }}">Overzicht</a></nav></header>
 <section class="card">
   {% if e.mac %}
   <div class="flash ok" style="text-align:center">Gekoppeld aan <span class="mac">{{ e.mac }}</span> — deze sleutel werkt alleen nog op dat apparaat.</div>

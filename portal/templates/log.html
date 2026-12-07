@@ -1,9 +1,6 @@
 {% extends "base.html" %}
+{% block pagetitle %}Logboek{% endblock %}
 {% block body %}
-<header>
-  <h1>Logboek</h1>
-  <nav><a href="{{ url_for('all_clients') }}">Alle apparaten</a><a href="{{ url_for('index') }}">Sleutels</a><a href="{{ url_for('export') }}">Export</a></nav>
-</header>
 <div class="inline" style="margin-bottom:12px">
   <input type="text" id="q" placeholder="Zoek op apparaat, MAC of tekst…" oninput="filt()">
   <select id="k" onchange="filt()">
