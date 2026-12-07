@@ -2,13 +2,13 @@
 {% import "_icons.html" as ic %}
 {% block pagetitle %}Koppelingen{% endblock %}
 {% block body %}
-<div class="nmform">
+<form method="post" class="nmform" autocomplete="off">
+<input type="hidden" name="csrf" value="{{ csrf }}">
 
 <section class="card">
   <div class="ch"><h2>{{ ic.i('map', 20) }} NetMap</h2>
     <span class="nmbtns"><button type="button" class="ghost2" data-test="netmap">{{ ic.i('activity', 16) }} Testen</button>
-    {% if eng.pid %}<form method="post" action="{{ url_for('nm_restart') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
-      <button class="ghost2">{{ ic.i('zap', 16) }} Herstarten</button></form>{% endif %}</span></div>
+    {% if eng.pid %}<button type="submit" class="ghost2" formaction="{{ url_for('nm_restart') }}" formnovalidate>{{ ic.i('zap', 16) }} Herstarten</button>{% endif %}</span></div>
   {% if eng.external %}
   <p class="muted">Losse NetMap-container op <code>{{ eng.url }}</code> (via <code>NETMAP_URL</code>).</p>
   {% else %}
@@ -29,22 +29,33 @@
       <span class="nmpill st{{ '' if ns.any else ' off' }}" data-st="{{ grp }}">{{ '' if ns.any else 'niet ingesteld' }}</span></h2>
     <button type="button" class="ghost2" data-test="{{ grp }}" data-auto="{{ 1 if ns.any else 0 }}">{{ ic.i('activity', 16) }} Testen</button></div>
   <p class="muted">{{ help }}</p>
-  <table class="kv">
+  <div class="cg">
   {% for key, label, kind, hint in fields %}{% set i = inf.get(key, {}) %}
-    <tr><th>{{ label }}</th><td><code>{{ i.env or '' }}</code></td>
-      <td>{% if not i.set %}<span class="src leeg">niet ingesteld</span>
-          {% elif kind == 'secret' %}<span class="muted">•••••••• ingesteld</span>
-          {% else %}{{ i.value }}{% endif %}
-          {% if i.source == 'instelling' %}<span class="src oud" title="Staat nog in de oude NetMap-instellingen; zet {{ i.env }} in de omgeving van de container">oude instelling</span>{% endif %}</td></tr>
+    <div class="fl"><span>{{ label }}
+      {% if i.source == 'omgeving' %}<span class="src docker" title="Omgevingsvariabele {{ i.env }}">{{ ic.i('lock', 12) }} ingesteld in Docker</span>
+      {% elif i.source == 'instelling' %}<span class="src instelling">ingesteld in portal</span>
+      {% else %}<span class="src leeg">niet ingesteld</span>{% endif %}</span>
+      {% if i.source == 'omgeving' %}
+      <div class="ro" title="Staat in de omgeving van de container ({{ i.env }}); wijzig het in Docker/ZimaOS">{{ '•••••••• ingesteld' if kind == 'secret' else i.value }}<code>{{ i.env }}</code></div>
+      {% elif kind == 'secret' %}
+      <input type="password" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}" autocomplete="new-password"
+        placeholder="{{ '•••••••• (opgeslagen, leeg laten = houden)' if i.set else 'niet ingesteld' }}">
+      {% if i.source == 'instelling' %}<label class="chk sm"><input type="checkbox" name="{{ grp }}_{{ key }}_clear" value="1"> wissen</label>{% endif %}
+      {% else %}
+      <input type="{{ 'number' if kind == 'number' else 'text' }}" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}"
+        value="{{ i.value if i.source == 'instelling' else '' }}" placeholder="{{ hint }}">
+      {% endif %}
+    </div>
   {% endfor %}
-  </table>
+  </div>
   <p class="res" data-res="{{ grp }}"></p>
 </section>
 {% endfor %}
-<p class="muted">Alle koppelingen komen uit de omgevingsvariabelen van de container (in ZimaOS: de app bewerken, of het
-  <code>.env</code>-bestand bij docker compose). Na een wijziging de container herstarten. Geheimen worden nooit getoond.</p>
+<div class="savebar"><button>{{ ic.i('check', 16) }} Opslaan</button>
+  <span class="muted">Velden met {{ ic.i('lock', 12) }} <b>ingesteld in Docker</b> komen uit de omgevingsvariabelen van de container en zijn hier
+  niet te wijzigen (doe dat in ZimaOS of het <code>.env</code>-bestand). De rest kun je hier invullen. Geheimen worden nooit getoond.</span></div>
 {% endif %}
-</div>
+</form>
 <style>
   .nmbtns { display:flex; gap:8px }
   .nmpill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600 }
@@ -65,6 +76,12 @@
   .kv { width:100%; border-collapse:collapse; margin:6px 0 2px; font-size:14px }
   .kv th, .kv td { text-align:left; padding:7px 10px 7px 0; border-top:1px solid var(--line); vertical-align:middle }
   .kv th { font-weight:500; width:28%; white-space:nowrap } .kv td:nth-child(2) { width:26% } .kv code { font-size:12.5px; color:var(--mute) }
+  .src.docker { display:inline-flex; gap:4px; align-items:center; color:var(--ink); background:var(--hover) }
+  .ro { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:9px 12px; border:1px dashed var(--line);
+        border-radius:10px; background:var(--hover); color:var(--ink); font-size:14px; min-height:40px; overflow:hidden; text-overflow:ellipsis }
+  .ro code { font-size:11.5px; color:var(--mute) }
+  .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; padding:12px 0; background:var(--bg) }
+  .savebar button { display:inline-flex; gap:6px; align-items:center; padding:10px 18px }
   .src.oud { margin-left:8px; color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--card)) }
   .nmpill.bad { color:var(--err); background:color-mix(in srgb,var(--err) 12%,var(--card)) }
   .nmpill.st:empty { display:none } .nmpill.off { color:var(--mute); background:var(--hover) } .nmpill.st { margin-left:4px }
@@ -73,6 +90,7 @@
 <script>
 document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
   const g = b.dataset.test, out = document.querySelector(`[data-res="${g}"]`), st = document.querySelector(`[data-st="${g}"]`), body = {};
+  document.querySelectorAll(`[data-g="${g}"]`).forEach(i => { if (i.value) body[i.dataset.k] = i.value; });   // nog niet opgeslagen waarden meetesten
   out.className = 'res'; out.textContent = 'Bezig met testen…'; b.disabled = true;
   try {
     const r = await fetch('{{ url_for("nm_test", grp="X") }}'.replace('/X', '/' + g), {method:'POST', credentials:'same-origin',

@@ -314,9 +314,37 @@ def nm_settings():
     return render_template("netmap_settings.html", s=s, err=None, days=DAYS, fields=SCAN_FIELDS, norm_mac=norm_mac)
 
 
-@app.get("/nm/koppelingen")
+@app.route("/nm/koppelingen", methods=["GET", "POST"])
 @A.login_required
 def nm_conn():
+    """Koppelingen: wat in de omgeving van de container (Docker) staat is leidend en hier niet te wijzigen;
+    wat daar ontbreekt kun je hier invullen (bewaard in /data/netmap/settings.json)."""
+    if request.method == "POST":
+        f = request.form
+        try:
+            cur = nm_json("GET", "/api/settings")
+            info = cur.get("connections_info") or {}
+            conn = {}
+            for grp, _t, _u, fields in GROUPS:
+                g = {}
+                for key, _l, kind, _h in fields:
+                    if (info.get(grp) or {}).get(key, {}).get("source") == "omgeving":
+                        continue                                   # staat in Docker: niet aan te passen
+                    v = (f.get(f"{grp}_{key}") or "").strip()
+                    if kind == "secret":
+                        g[key] = "__clear__" if f.get(f"{grp}_{key}_clear") else v   # leeg = opgeslagen waarde houden
+                    else:
+                        g[key] = v if v else "__clear__"
+                conn[grp] = g
+            conn["scan"] = {k: (i.get("value") if i.get("source") == "instelling" else "__clear__")
+                            for k, i in (info.get("scan") or {}).items()}
+            new = {k: v for k, v in cur.items() if k not in ("connections", "connections_info")}
+            new["connections"] = conn
+            nm_json("PUT", "/api/settings", json=new)
+            flash("Koppelingen opgeslagen. Ze gelden vanaf de volgende scan.", "ok")
+        except RuntimeError as e:
+            flash(f"Niet opgeslagen: {e}", "err")
+        return redirect(url_for("nm_conn"))
     s, err = None, None
     try:
         s = nm_json("GET", "/api/settings", timeout=8)
