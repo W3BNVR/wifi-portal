@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% import "_icons.html" as ic %}
+{% block pagetitle %}Dashboard{% endblock %}
+{% block topmeta %}{% if cache_age is not none %}bijgewerkt {{ cache_age }} s geleden · {% endif %}ververst elke minuut{% endblock %}
 {% block body %}
 <div id="dash">
-<header>
-  <h1>Dashboard</h1>
-  <span class="muted" id="upd">{% if cache_age is not none %}bijgewerkt {{ cache_age }} s geleden · {% endif %}ververst elke minuut</span>
-</header>
 {% if err %}<div class="flash err">Omada niet bereikbaar: {{ err }}</div>{% endif %}
 
 {% set n_att = crit_off|length + weak|length + vwrong|length + (1 if pending else 0) %}
@@ -179,8 +177,6 @@
 </div>
 
 <style>
-  #dash > header { align-items:flex-end }
-  #dash > header h1 { font-size:32px; font-weight:700 }
   #dash h2 { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:650; margin:0 0 12px }
   #dash h2 .icon { color:var(--ink) }
   #dash .cwarn, .cwarn { color:var(--warn) !important } .cerr { color:var(--err) } .cacc { color:var(--acc) !important }
@@ -292,10 +288,10 @@
   @media (max-width:1250px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)) } .g3 { grid-template-columns:1fr 1fr } }
   @media (max-width:900px) { .g2, .g2.eq, .g3 { grid-template-columns:minmax(0,1fr) } }
   @media (max-width:560px) {
-    #dash > header { display:block } #dash > header h1 { font-size:26px }
-    .banner { flex-wrap:wrap; padding:14px } .banner .btn-o { margin-left:46px }
-    .kpis { gap:10px } .kpi { flex-direction:column; gap:8px; padding:14px; min-height:0 } .kic { width:44px; height:44px }
-    .kf { flex-wrap:wrap } .ks { white-space:normal } .kv { font-size:28px }
+    .banner { flex-wrap:wrap; padding:14px } .banner > div { flex:1 1 calc(100% - 50px) } .banner strong { font-size:17px }
+    .banner .btn-o { margin-left:46px }
+    .kpis { gap:10px } .kpi { gap:6px 12px; padding:14px; min-height:0 } .kic { width:42px; height:42px } .kl { font-size:14px }
+    .kf { flex-direction:column; align-items:flex-start; gap:6px } .ks { flex:none; white-space:normal } .kv { font-size:28px }
     .quick { grid-template-columns:repeat(2,minmax(0,1fr)) }
     .vbar { grid-template-columns:80px minmax(0,1fr) auto; gap:10px } }
 </style>
@@ -374,7 +370,8 @@
     if(document.hidden) return;
     try{ const r=await fetch(location.pathname,{credentials:'same-origin'}); if(!r.ok||r.redirected) return;
       const doc=new DOMParser().parseFromString(await r.text(),'text/html'), nd=doc.getElementById('dash');
-      if(nd){ document.getElementById('dash').innerHTML=nd.innerHTML; bind(); } }catch(e){}
+      if(nd){ document.getElementById('dash').innerHTML=nd.innerHTML; bind(); }
+      const nu=doc.getElementById('upd'), ou=document.getElementById('upd'); if(nu&&ou) ou.textContent=nu.textContent; }catch(e){}
   },60000);
 })();
 </script>
