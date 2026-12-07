@@ -187,7 +187,6 @@
   <a class="nl {{ 'on' if ep == 'acl_page' }}" href="{{ url_for('acl_page') }}">{{ ic.i('layers') }}VLAN's &amp; ACL</a>
   <a class="nl {{ 'on' if ep == 'maintenance' }}" data-nohash="backup" href="{{ url_for('maintenance') }}">{{ ic.i('wrench') }}Onderhoud</a>
   <a class="nl" data-hash="backup" data-ep="{{ ep }}" href="{{ url_for('maintenance') }}#backup">{{ ic.i('database') }}Back-ups</a>
-  <a class="nl {{ 'on' if ep == 'setup' }}" href="{{ url_for('setup') }}">{{ ic.i('user') }}Gebruikersinstellingen</a>
   <div class="sbfoot">Wifi-portal · Omada</div>
 </aside>
 <div class="scrim" onclick="document.body.classList.remove('sbopen')"></div>
