@@ -32,7 +32,7 @@
   <div class="cg">
   {% for key, label, kind, hint in fields %}{% set i = inf.get(key, {}) %}
     <div class="fl"><span>{{ label }}
-      {% if i.source == 'omgeving' %}<span class="src docker" title="Omgevingsvariabele {{ 'NETMAP_' if grp == 'omada' else '' }}{{ i.env }}">{{ ic.i('lock', 12) }} ingesteld in Docker</span>
+      {% if i.source == 'omgeving' %}<span class="src docker" title="Omgevingsvariabele {{ 'NETMAP_' if grp == 'omada' else '' }}{{ i.env }}">{{ ic.i('lock', 12) }} Ingesteld in compose</span>
       {% elif i.source == 'instelling' %}<span class="src instelling">ingesteld in portal</span>
       {% elif i.source == 'portal' %}<span class="src">zelfde als de portal</span>
       {% else %}<span class="src leeg">niet ingesteld</span>{% endif %}</span>
@@ -53,7 +53,7 @@
 </section>
 {% endfor %}
 <div class="savebar"><button>{{ ic.i('check', 16) }} Opslaan</button>
-  <span class="muted">Velden met {{ ic.i('lock', 12) }} <b>ingesteld in Docker</b> komen uit de omgevingsvariabelen van de container en zijn hier
+  <span class="muted">Velden met {{ ic.i('lock', 12) }} <b>Ingesteld in compose</b> komen uit de omgevingsvariabelen in het compose-bestand en zijn hier
   niet te wijzigen (doe dat in ZimaOS of het <code>.env</code>-bestand). De rest kun je hier invullen. Geheimen worden nooit getoond.</span></div>
 {% endif %}
 </form>
@@ -77,10 +77,10 @@
   .kv { width:100%; border-collapse:collapse; margin:6px 0 2px; font-size:14px }
   .kv th, .kv td { text-align:left; padding:7px 10px 7px 0; border-top:1px solid var(--line); vertical-align:middle }
   .kv th { font-weight:500; width:28%; white-space:nowrap } .kv td:nth-child(2) { width:26% } .kv code { font-size:12.5px; color:var(--mute) }
-  .src.docker { display:inline-flex; gap:4px; align-items:center; color:var(--ink); background:var(--hover) }
-  .ro { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:9px 12px; border:1px dashed var(--line);
-        border-radius:10px; background:var(--hover); color:var(--ink); font-size:14px; min-height:40px; overflow:hidden; text-overflow:ellipsis }
-  .ro code { font-size:11.5px; color:var(--mute) }
+  .src.docker { display:inline-flex; gap:4px; align-items:center; color:var(--acc); background:color-mix(in srgb,var(--acc) 12%,var(--card)) }
+  .ro { display:flex; justify-content:space-between; gap:10px; align-items:center; padding:9px 12px; border:1.5px solid color-mix(in srgb,var(--acc) 45%,var(--line));
+        border-radius:10px; background:color-mix(in srgb,var(--acc) 7%,var(--card)); color:var(--ink); font-size:14px; min-height:40px; overflow:hidden; text-overflow:ellipsis }
+  .ro code { font-size:11.5px; color:color-mix(in srgb,var(--acc) 70%,var(--mute)) }
   .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; padding:12px 0; background:var(--bg) }
   .savebar button { display:inline-flex; gap:6px; align-items:center; padding:10px 18px }
   .src.oud { margin-left:8px; color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--card)) }
