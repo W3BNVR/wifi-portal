@@ -41,8 +41,8 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
 DAYS = [("ma", "maandag"), ("di", "dinsdag"), ("wo", "woensdag"), ("do", "donderdag"), ("vr", "vrijdag"),
         ("za", "zaterdag"), ("zo", "zondag")]
 GROUPS = [  # (groep, titel, uitleg, [(veld, label, soort, hint)]) - waarden komen uit de omgeving van de container
-    ("omada", "Omada-controller", "Dezelfde Open API-app als de portal (OMADA_URL, OMADA_CLIENT_ID, OMADA_CLIENT_SECRET). "
-     "Een aparte app voor NetMap, bv. met de rol Administrator voor SD-WAN: NETMAP_OMADA_URL, NETMAP_OMADA_CLIENT_ID en NETMAP_OMADA_CLIENT_SECRET.",
+    ("omada", "Omada-controller", "Standaard dezelfde Open API-app als de portal. Een aparte app voor NetMap (bv. met de rol "
+     "Administrator voor SD-WAN) vul je hier in, of in Docker met NETMAP_OMADA_URL, NETMAP_OMADA_CLIENT_ID en NETMAP_OMADA_CLIENT_SECRET.",
      [("url", "Controller-URL", "url", "https://10.0.0.2:8443"), ("client_id", "Client ID", "text", ""),
       ("client_secret", "Client secret", "secret", "")]),
     ("homey", "Homey (Zigbee, Thread, Matter)", "Adres van de Homey Pro en een API-sleutel met leesrechten.",
@@ -85,9 +85,12 @@ def _spawn():
     if os.path.exists(log) and os.path.getsize(log) > 2_000_000:
         os.replace(log, log + ".1")
     env = dict(os.environ, NETMAP_DATA=NM_DATA, PYTHONUNBUFFERED="1")
+    locked = []
     for k in ("OMADA_URL", "OMADA_CLIENT_ID", "OMADA_CLIENT_SECRET"):   # eigen Omada-app voor NetMap (optioneel)
         if os.environ.get("NETMAP_" + k):
             env[k] = os.environ["NETMAP_" + k]
+            locked.append(k)
+    env["NETMAP_LOCKED"] = ",".join(locked)
     env.setdefault("WIFIPORTAL_DB", os.path.join(os.environ.get("DATA_DIR", "/data"), "portal.db"))
     # Docker-proxy uit de compose van de portal en /proc van de host: vanzelf gebruiken als ze er zijn.
     if not env.get("DOCKER_API"):

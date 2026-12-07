@@ -32,18 +32,19 @@
   <div class="cg">
   {% for key, label, kind, hint in fields %}{% set i = inf.get(key, {}) %}
     <div class="fl"><span>{{ label }}
-      {% if i.source == 'omgeving' %}<span class="src docker" title="Omgevingsvariabele {{ i.env }}">{{ ic.i('lock', 12) }} ingesteld in Docker</span>
+      {% if i.source == 'omgeving' %}<span class="src docker" title="Omgevingsvariabele {{ 'NETMAP_' if grp == 'omada' else '' }}{{ i.env }}">{{ ic.i('lock', 12) }} ingesteld in Docker</span>
       {% elif i.source == 'instelling' %}<span class="src instelling">ingesteld in portal</span>
+      {% elif i.source == 'portal' %}<span class="src">zelfde als de portal</span>
       {% else %}<span class="src leeg">niet ingesteld</span>{% endif %}</span>
       {% if i.source == 'omgeving' %}
-      <div class="ro" title="Staat in de omgeving van de container ({{ i.env }}); wijzig het in Docker/ZimaOS">{{ '•••••••• ingesteld' if kind == 'secret' else i.value }}<code>{{ i.env }}</code></div>
+      <div class="ro" title="Staat in de omgeving van de container; wijzig het in Docker/ZimaOS">{{ '•••••••• ingesteld' if kind == 'secret' else i.value }}<code>{{ 'NETMAP_' if grp == 'omada' else '' }}{{ i.env }}</code></div>
       {% elif kind == 'secret' %}
       <input type="password" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}" autocomplete="new-password"
-        placeholder="{{ '•••••••• (opgeslagen, leeg laten = houden)' if i.set else 'niet ingesteld' }}">
+        placeholder="{{ '•••••••• (zelfde als de portal; leeg laten = houden)' if i.source == 'portal' else ('•••••••• (opgeslagen, leeg laten = houden)' if i.set else 'niet ingesteld') }}">
       {% if i.source == 'instelling' %}<label class="chk sm"><input type="checkbox" name="{{ grp }}_{{ key }}_clear" value="1"> wissen</label>{% endif %}
       {% else %}
       <input type="{{ 'number' if kind == 'number' else 'text' }}" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}"
-        value="{{ i.value if i.source == 'instelling' else '' }}" placeholder="{{ hint }}">
+        value="{{ i.value if i.source == 'instelling' else '' }}" placeholder="{{ (i.value ~ ' (zelfde als de portal)') if i.source == 'portal' else hint }}">
       {% endif %}
     </div>
   {% endfor %}

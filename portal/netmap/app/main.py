@@ -60,9 +60,17 @@ def settings():
 ENV_FIRST = {"omada", "homey", "mqtt", "docker"}   # koppelingen: de omgeving van de container is leidend
 
 
-def _pick(grp, stored, envv):
-    """(waarde, bron): koppelingen eerst uit de omgeving (oude opgeslagen waarde als terugval), scanopties eerst uit de instelling."""
+LOCKED = {x.strip() for x in os.environ.get("NETMAP_LOCKED", "").split(",") if x.strip()}   # door de portal gezet
+
+
+def _pick(grp, stored, envv, env=""):
+    """(waarde, bron): koppelingen eerst uit de omgeving (oude opgeslagen waarde als terugval), scanopties eerst uit de instelling.
+    Omada: de OMADA_*-waarden van de portal zijn alleen een standaard (bron 'portal'); NETMAP_OMADA_* in Docker is leidend."""
     has_s, has_e = stored not in (None, ""), envv not in (None, "")
+    if grp == "omada":
+        if env in LOCKED and has_e:
+            return envv, "omgeving"
+        return (stored, "instelling") if has_s else ((envv, "portal") if has_e else (None, "leeg"))
     if grp in ENV_FIRST:
         return (envv, "omgeving") if has_e else ((stored, "instelling") if has_s else (None, "leeg"))
     return (stored, "instelling") if has_s else ((envv, "omgeving") if has_e else (None, "leeg"))
@@ -74,7 +82,7 @@ def effective():
     out = {}
     for grp, fields in CONN_FIELDS.items():
         for key, env, _secret in fields:
-            v, _src = _pick(grp, (conn.get(grp) or {}).get(key), os.environ.get(env))
+            v, _src = _pick(grp, (conn.get(grp) or {}).get(key), os.environ.get(env), env)
             out[env] = str(v) if v not in (None, "") else None
     return out
 
@@ -88,7 +96,7 @@ def public_settings():
         shown[grp], info[grp] = {}, {}
         for key, env, secret in fields:
             stored = (conn.get(grp) or {}).get(key)
-            eff, src = _pick(grp, stored, os.environ.get(env))
+            eff, src = _pick(grp, stored, os.environ.get(env), env)
             shown[grp][key] = "" if secret else (stored if stored not in (None, "") else "")
             info[grp][key] = {"env": env, "secret": secret, "source": src, "set": bool(eff),
                               "value": None if secret else (eff or "")}
