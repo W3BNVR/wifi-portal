@@ -20,6 +20,17 @@ services:
       PORTAL_PASSWORD: ""
       DOCKER_API: http://wifi-portal-docker-proxy:2375
       HOST_PROC: /host/proc
+      HOMEY_URL: ""
+      HOMEY_TOKEN: ""
+      MQTT_HOST: ""
+      MQTT_PORT: ""
+      MQTT_USER: ""
+      MQTT_PASSWORD: ""
+      DOCKER_HOST_IP: ""
+      DOCKER_HOST_NAME: ""
+      NETMAP_OMADA_URL: ""
+      NETMAP_OMADA_CLIENT_ID: ""
+      NETMAP_OMADA_CLIENT_SECRET: ""
     volumes:
       - type: bind
         source: /DATA/AppData/wifi-portal/data
@@ -46,6 +57,28 @@ services:
           description: { en_us: "Password of that Omada user (optional)" }
         - container: PORTAL_PASSWORD
           description: { en_us: "Login password for the portal" }
+        - container: HOMEY_URL
+          description: { en_us: "NetMap: Homey Pro address, e.g. http://192.168.1.20 (optional)" }
+        - container: HOMEY_TOKEN
+          description: { en_us: "NetMap: Homey API key with read rights (optional)" }
+        - container: MQTT_HOST
+          description: { en_us: "NetMap: MQTT broker host (optional)" }
+        - container: MQTT_PORT
+          description: { en_us: "NetMap: MQTT port, default 1883 (optional)" }
+        - container: MQTT_USER
+          description: { en_us: "NetMap: read-only MQTT user (optional)" }
+        - container: MQTT_PASSWORD
+          description: { en_us: "NetMap: password of that MQTT user (optional)" }
+        - container: DOCKER_HOST_IP
+          description: { en_us: "NetMap: IP address of this NAS/Docker host (optional)" }
+        - container: DOCKER_HOST_NAME
+          description: { en_us: "NetMap: name of this NAS/Docker host, e.g. NAS1 (optional)" }
+        - container: NETMAP_OMADA_URL
+          description: { en_us: "NetMap: separate Omada controller URL (optional; default = OMADA_URL)" }
+        - container: NETMAP_OMADA_CLIENT_ID
+          description: { en_us: "NetMap: separate Omada Open API client ID, e.g. with Administrator role for SD-WAN (optional)" }
+        - container: NETMAP_OMADA_CLIENT_SECRET
+          description: { en_us: "NetMap: secret of that Omada client (optional)" }
       ports:
         - container: "8080"
           description: { en_us: "Web UI" }

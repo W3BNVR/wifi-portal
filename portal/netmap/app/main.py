@@ -57,14 +57,25 @@ def settings():
     return {**DEFAULT_SETTINGS, **s}
 
 
+ENV_FIRST = {"omada", "homey", "mqtt", "docker"}   # koppelingen: de omgeving van de container is leidend
+
+
+def _pick(grp, stored, envv):
+    """(waarde, bron): koppelingen eerst uit de omgeving (oude opgeslagen waarde als terugval), scanopties eerst uit de instelling."""
+    has_s, has_e = stored not in (None, ""), envv not in (None, "")
+    if grp in ENV_FIRST:
+        return (envv, "omgeving") if has_e else ((stored, "instelling") if has_s else (None, "leeg"))
+    return (stored, "instelling") if has_s else ((envv, "omgeving") if has_e else (None, "leeg"))
+
+
 def effective():
-    """Omgevingsvariabele-naam -> waarde: eerst de instelling uit de webpagina, anders de omgevingsvariabele."""
+    """Omgevingsvariabele-naam -> waarde."""
     conn = settings().get("connections") or {}
     out = {}
     for grp, fields in CONN_FIELDS.items():
         for key, env, _secret in fields:
-            v = (conn.get(grp) or {}).get(key)
-            out[env] = str(v) if v not in (None, "") else os.environ.get(env)
+            v, _src = _pick(grp, (conn.get(grp) or {}).get(key), os.environ.get(env))
+            out[env] = str(v) if v not in (None, "") else None
     return out
 
 
@@ -77,9 +88,7 @@ def public_settings():
         shown[grp], info[grp] = {}, {}
         for key, env, secret in fields:
             stored = (conn.get(grp) or {}).get(key)
-            envv = os.environ.get(env)
-            src = "instelling" if stored not in (None, "") else ("omgeving" if envv else "leeg")
-            eff = stored if src == "instelling" else envv
+            eff, src = _pick(grp, stored, os.environ.get(env))
             shown[grp][key] = "" if secret else (stored if stored not in (None, "") else "")
             info[grp][key] = {"env": env, "secret": secret, "source": src, "set": bool(eff),
                               "value": None if secret else (eff or "")}

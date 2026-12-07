@@ -40,8 +40,9 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "upgrade", "content-encoding", "content-length", "www-authenticate"}
 DAYS = [("ma", "maandag"), ("di", "dinsdag"), ("wo", "woensdag"), ("do", "donderdag"), ("vr", "vrijdag"),
         ("za", "zaterdag"), ("zo", "zondag")]
-GROUPS = [  # (groep, titel, uitleg, [(veld, label, soort, hint)])
-    ("omada", "Omada-controller", "Open API-app (client credentials). Voor SD-WAN moet de app de rol Administrator met alle sites hebben.",
+GROUPS = [  # (groep, titel, uitleg, [(veld, label, soort, hint)]) - waarden komen uit de omgeving van de container
+    ("omada", "Omada-controller", "Dezelfde Open API-app als de portal (OMADA_URL, OMADA_CLIENT_ID, OMADA_CLIENT_SECRET). "
+     "Een aparte app voor NetMap, bv. met de rol Administrator voor SD-WAN: NETMAP_OMADA_URL, NETMAP_OMADA_CLIENT_ID en NETMAP_OMADA_CLIENT_SECRET.",
      [("url", "Controller-URL", "url", "https://10.0.0.2:8443"), ("client_id", "Client ID", "text", ""),
       ("client_secret", "Client secret", "secret", "")]),
     ("homey", "Homey (Zigbee, Thread, Matter)", "Adres van de Homey Pro en een API-sleutel met leesrechten.",
@@ -84,6 +85,9 @@ def _spawn():
     if os.path.exists(log) and os.path.getsize(log) > 2_000_000:
         os.replace(log, log + ".1")
     env = dict(os.environ, NETMAP_DATA=NM_DATA, PYTHONUNBUFFERED="1")
+    for k in ("OMADA_URL", "OMADA_CLIENT_ID", "OMADA_CLIENT_SECRET"):   # eigen Omada-app voor NetMap (optioneel)
+        if os.environ.get("NETMAP_" + k):
+            env[k] = os.environ["NETMAP_" + k]
     env.setdefault("WIFIPORTAL_DB", os.path.join(os.environ.get("DATA_DIR", "/data"), "portal.db"))
     # Docker-proxy uit de compose van de portal en /proc van de host: vanzelf gebruiken als ze er zijn.
     if not env.get("DOCKER_API"):
@@ -310,33 +314,9 @@ def nm_settings():
     return render_template("netmap_settings.html", s=s, err=None, days=DAYS, fields=SCAN_FIELDS, norm_mac=norm_mac)
 
 
-@app.route("/nm/koppelingen", methods=["GET", "POST"])
+@app.get("/nm/koppelingen")
 @A.login_required
 def nm_conn():
-    if request.method == "POST":
-        f = request.form
-        conn = {}
-        for grp, _t, _u, fields in GROUPS:
-            g = {}
-            for key, _l, kind, _h in fields:
-                v = (f.get(f"{grp}_{key}") or "").strip()
-                if kind == "secret":
-                    g[key] = "__clear__" if f.get(f"{grp}_{key}_clear") else v   # leeg = huidige houden
-                else:
-                    g[key] = v if v else "__clear__"                             # leeg = terug naar omgevingswaarde
-            conn[grp] = g
-        try:
-            cur = nm_json("GET", "/api/settings")
-            new = {k: v for k, v in cur.items() if k not in ("connections", "connections_info")}
-            scan = {k: (i.get("value") if i.get("source") == "instelling" else "__clear__")
-                    for k, i in (cur.get("connections_info") or {}).get("scan", {}).items()}
-            conn["scan"] = scan
-            new["connections"] = conn
-            nm_json("PUT", "/api/settings", json=new)
-            flash("Koppelingen opgeslagen. Ze gelden vanaf de volgende scan.", "ok")
-        except RuntimeError as e:
-            flash(f"Portal-instellingen opgeslagen, maar NetMap niet: {e}", "err")
-        return redirect(url_for("nm_conn"))
     s, err = None, None
     try:
         s = nm_json("GET", "/api/settings", timeout=8)

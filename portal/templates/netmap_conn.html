@@ -2,13 +2,13 @@
 {% import "_icons.html" as ic %}
 {% block pagetitle %}Koppelingen{% endblock %}
 {% block body %}
-<form method="post" class="nmform" autocomplete="off">
-<input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="nmform">
 
 <section class="card">
   <div class="ch"><h2>{{ ic.i('map', 20) }} NetMap</h2>
     <span class="nmbtns"><button type="button" class="ghost2" data-test="netmap">{{ ic.i('activity', 16) }} Testen</button>
-    {% if eng.pid %}<button type="submit" class="ghost2" formaction="{{ url_for('nm_restart') }}" formnovalidate>{{ ic.i('zap', 16) }} Herstarten</button>{% endif %}</span></div>
+    {% if eng.pid %}<form method="post" action="{{ url_for('nm_restart') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="ghost2">{{ ic.i('zap', 16) }} Herstarten</button></form>{% endif %}</span></div>
   {% if eng.external %}
   <p class="muted">Losse NetMap-container op <code>{{ eng.url }}</code> (via <code>NETMAP_URL</code>).</p>
   {% else %}
@@ -20,36 +20,31 @@
 </section>
 
 {% if err %}
-<section class="card"><h2>NetMap is niet bereikbaar</h2><p>{{ err }}</p></section>
+<section class="card"><h2>NetMap is (nog) niet beschikbaar</h2><p>{{ err }}</p></section>
 {% else %}
 {% for grp, title, help, fields in groups %}{% set inf = (s.connections_info or {}).get(grp, {}) %}
+{% set ns = namespace(any=(inf.get({'omada':'url','homey':'url','mqtt':'host','docker':'api'}[grp], {}).set)) %}
 <section class="card">
-  <div class="ch"><h2>{{ ic.i({'omada':'router','homey':'home-wifi','mqtt':'activity','docker':'database'}[grp], 20) }} {{ title }}</h2>
-    <button type="button" class="ghost2" data-test="{{ grp }}">{{ ic.i('activity', 16) }} Testen</button></div>
+  <div class="ch"><h2>{{ ic.i({'omada':'router','homey':'home-wifi','mqtt':'activity','docker':'database'}[grp], 20) }} {{ title }}
+      <span class="nmpill st{{ '' if ns.any else ' off' }}" data-st="{{ grp }}">{{ '' if ns.any else 'niet ingesteld' }}</span></h2>
+    <button type="button" class="ghost2" data-test="{{ grp }}" data-auto="{{ 1 if ns.any else 0 }}">{{ ic.i('activity', 16) }} Testen</button></div>
   <p class="muted">{{ help }}</p>
-  <div class="cg">
+  <table class="kv">
   {% for key, label, kind, hint in fields %}{% set i = inf.get(key, {}) %}
-    <label class="fl"><span>{{ label }}
-        <span class="src {{ i.source }}" title="{{ i.env }}">{{ {'instelling':'hier ingesteld','omgeving':'uit ' ~ i.env,'leeg':'niet ingesteld'}[i.source] }}</span></span>
-      {% if kind == 'secret' %}
-      <input type="password" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}" autocomplete="new-password"
-        placeholder="{{ '•••••••• (ingesteld, leeg laten = houden)' if i.set else 'niet ingesteld' }}">
-      {% if i.source == 'instelling' %}<label class="chk sm"><input type="checkbox" name="{{ grp }}_{{ key }}_clear" value="1"> wissen (dan geldt {{ i.env }})</label>{% endif %}
-      {% else %}
-      <input type="{{ 'number' if kind == 'number' else 'text' }}" name="{{ grp }}_{{ key }}" data-k="{{ key }}" data-g="{{ grp }}"
-        value="{{ i.value if i.source == 'instelling' else '' }}" placeholder="{{ (i.value ~ ' (uit ' ~ i.env ~ ')') if i.source == 'omgeving' else hint }}">
-      {% endif %}
-    </label>
+    <tr><th>{{ label }}</th><td><code>{{ i.env or '' }}</code></td>
+      <td>{% if not i.set %}<span class="src leeg">niet ingesteld</span>
+          {% elif kind == 'secret' %}<span class="muted">•••••••• ingesteld</span>
+          {% else %}{{ i.value }}{% endif %}
+          {% if i.source == 'instelling' %}<span class="src oud" title="Staat nog in de oude NetMap-instellingen; zet {{ i.env }} in de omgeving van de container">oude instelling</span>{% endif %}</td></tr>
   {% endfor %}
-  </div>
+  </table>
   <p class="res" data-res="{{ grp }}"></p>
 </section>
 {% endfor %}
+<p class="muted">Alle koppelingen komen uit de omgevingsvariabelen van de container (in ZimaOS: de app bewerken, of het
+  <code>.env</code>-bestand bij docker compose). Na een wijziging de container herstarten. Geheimen worden nooit getoond.</p>
 {% endif %}
-
-<div class="savebar"><button>{{ ic.i('check', 16) }} Opslaan</button>
-  <span class="muted">Leeg veld = de waarde uit de omgeving van de container (.env) gebruiken. Geheimen worden nooit getoond. Geldt vanaf de volgende scan.</span></div>
-</form>
+</div>
 <style>
   .nmbtns { display:flex; gap:8px }
   .nmpill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600 }
@@ -67,13 +62,17 @@
   .ghost2:hover { border-color:var(--acc); color:var(--acc); filter:none }
   .res { margin:6px 0 0; font-size:14px } .res:empty { display:none }
   .res.ok { color:var(--ok) } .res.bad { color:var(--err) }
-  .savebar { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; padding:12px 0; background:var(--bg) }
-  .savebar button { display:inline-flex; gap:6px; align-items:center; padding:10px 18px }
+  .kv { width:100%; border-collapse:collapse; margin:6px 0 2px; font-size:14px }
+  .kv th, .kv td { text-align:left; padding:7px 10px 7px 0; border-top:1px solid var(--line); vertical-align:middle }
+  .kv th { font-weight:500; width:28%; white-space:nowrap } .kv td:nth-child(2) { width:26% } .kv code { font-size:12.5px; color:var(--mute) }
+  .src.oud { margin-left:8px; color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--card)) }
+  .nmpill.bad { color:var(--err); background:color-mix(in srgb,var(--err) 12%,var(--card)) }
+  .nmpill.st:empty { display:none } .nmpill.off { color:var(--mute); background:var(--hover) } .nmpill.st { margin-left:4px }
+  .nmbtns form { margin:0 }
 </style>
 <script>
 document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
-  const g = b.dataset.test, out = document.querySelector(`[data-res="${g}"]`), body = {};
-  document.querySelectorAll(`[data-g="${g}"]`).forEach(i => { if (i.value) body[i.dataset.k] = i.value; });
+  const g = b.dataset.test, out = document.querySelector(`[data-res="${g}"]`), st = document.querySelector(`[data-st="${g}"]`), body = {};
   out.className = 'res'; out.textContent = 'Bezig met testen…'; b.disabled = true;
   try {
     const r = await fetch('{{ url_for("nm_test", grp="X") }}'.replace('/X', '/' + g), {method:'POST', credentials:'same-origin',
@@ -81,8 +80,12 @@ document.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
     const j = await r.json();
     out.className = 'res ' + (j.ok ? 'ok' : 'bad');
     out.textContent = (j.ok ? '✓ ' : '✗ ') + (j.msg || (j.ok ? 'Gelukt' : 'Mislukt')) + (j.ms !== undefined ? ` (${j.ms} ms)` : '');
+    if (st) { st.className = 'nmpill st ' + (j.ok ? 'ok' : 'bad'); st.textContent = j.ok ? 'verbonden' : 'geen verbinding'; }
   } catch (e) { out.className = 'res bad'; out.textContent = '✗ ' + e; }
   b.disabled = false;
 });
+// bij openen: alles één keer testen (na elkaar, zodat het de NAS niet belast)
+(async () => { for (const b of document.querySelectorAll('[data-test]:not([data-auto="0"])')) { b.click(); await new Promise(r => setTimeout(r, 400));
+  while (b.disabled) await new Promise(r => setTimeout(r, 200)); } })();
 </script>
 {% endblock %}

@@ -36,9 +36,13 @@
   <h2>API-token voor de Homey-widget</h2>
   <form method="post" class="inline">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="text" readonly value="{{ token }}" style="flex:1;font-family:monospace" onclick="this.select()">
+    {% if new_token %}
+    <input type="text" readonly value="{{ new_token }}" style="flex:1;font-family:monospace" onclick="this.select()" autofocus>
+    {% else %}
+    <span style="flex:1" class="muted">{{ 'Er is een token ingesteld. Het wordt om veiligheidsredenen niet meer getoond.' if has_token else 'Nog geen token.' }}</span>
+    {% endif %}
     <button name="newtoken" value="1" class="ghost" onclick="return confirm('Nieuw token maken? Het oude werkt dan niet meer.')">Nieuw token</button>
   </form>
-  <p class="muted">Vul dit token en het adres van de portal in bij de instellingen van de widget.</p>
+  <p class="muted">{% if new_token %}<b>Kopieer het token nu</b>: na het verlaten van deze pagina is het niet meer te zien. {% endif %}Vul het token en het adres van de portal in bij de instellingen van de widget.</p>
 </section>
 {% endblock %}

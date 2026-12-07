@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import hashlib
 import secrets
 import string
 import time
@@ -249,11 +250,10 @@ def setup():
     except Exception as e:  # noqa: BLE001
         return render_template("error.html", error=e)
 
+    new_token = None
     if request.method == "POST" and request.form.get("newtoken"):
-        c["api_token"] = secrets.token_urlsafe(24)
-        _save(CFG_FILE, c)
-        flash("Nieuw API-token gemaakt; vul het ook in bij de Homey-widget", "ok")
-        return redirect(url_for("setup"))
+        new_token = new_api_token()   # alleen nu tonen; daarna staat alleen nog een hash op schijf
+        flash("Nieuw API-token gemaakt. Kopieer het nu: het wordt maar één keer getoond.", "ok")
     if request.method == "POST" and request.form.get("save"):
         c.update(site=sid, profile=request.form["profile"], guest_vlan=int(request.form["guest_vlan"]))
         for k in ("random_key_hours", "pending_key_hours"):
@@ -266,7 +266,7 @@ def setup():
         return redirect(url_for("index"))
 
     guess = next((n["vlan"] for n in nets if n["name"].lower() in ("guest", "gast", "gasten")), None)
-    return render_template("setup.html", token=api_token(), sites=sites, sid=sid, profiles=profiles, nets=nets, rk_hours=random_key_hours(), pk_hours=pending_key_hours(),
+    return render_template("setup.html", new_token=new_token, has_token=bool(api_token_hash()), sites=sites, sid=sid, profiles=profiles, nets=nets, rk_hours=random_key_hours(), pk_hours=pending_key_hours(),
                            c=c, guess_vlan=c.get("guest_vlan") or guess,
                            guess_profile=c.get("profile") or (profiles[0]["id"] if len(profiles) == 1 else None))
 
@@ -332,19 +332,34 @@ def index():
 
 
 # -- API voor de Homey-widget ----------------------------------------------
-def api_token():
+def _thash(tok):
+    return hashlib.sha256(tok.encode()).hexdigest()
+
+
+def api_token_hash():
+    """Alleen de hash van het token wordt bewaard. Een oud token in platte tekst wordt bij de eerste keer omgezet."""
     c = cfg()
-    if not c.get("api_token"):
-        c["api_token"] = secrets.token_urlsafe(24)
+    if c.get("api_token"):
+        c["api_token_hash"] = _thash(c.pop("api_token"))
         _save(CFG_FILE, c)
-    return c["api_token"]
+    return c.get("api_token_hash", "")
+
+
+def new_api_token():
+    tok = secrets.token_urlsafe(24)
+    c = cfg()
+    c.pop("api_token", None)
+    c["api_token_hash"] = _thash(tok)
+    _save(CFG_FILE, c)
+    return tok
 
 
 def api_auth(f):
     @wraps(f)
     def wrap(*a, **kw):
         got = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
-        if not got or not secrets.compare_digest(got, api_token()):
+        h = api_token_hash()
+        if not got or not h or not secrets.compare_digest(_thash(got), h):
             return {"error": "Ongeldig API-token"}, 401
         if not all(k in cfg() for k in ("site", "profile", "guest_vlan")):
             return {"error": "Portal is nog niet ingesteld"}, 503

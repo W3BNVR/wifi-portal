@@ -741,7 +741,7 @@ def make_backup():
         "version": 1, "ts": now,
         "ppsk": ppsk,
         "state": A.state(), "overrides": ov,
-        "config": {k: v for k, v in c.items() if k != "api_token"},
+        "config": {k: v for k, v in c.items() if k not in ("api_token", "api_token_hash")},
         "acl": _load_acl(),
         "devices": devices,
         "content": {"device_days": dev_days, "log_days": log_days},
