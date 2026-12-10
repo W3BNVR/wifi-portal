@@ -18,7 +18,7 @@ import sqlite3
 import threading
 import time
 
-from flask import Response, abort, flash, redirect, render_template, request, url_for
+from flask import Response, abort, flash, has_request_context, redirect, render_template, request, url_for
 
 import app as A
 import db
@@ -891,6 +891,7 @@ def restore_backup(name, parts):
     if "acl" in parts and data.get("acl"):
         a = _load_acl()
         a["allow"], a["exceptions"] = data["acl"].get("allow", []), data["acl"].get("exceptions", [])
+        a["no_wan"] = data["acl"].get("no_wan", [])
         _save_acl(a)
         done.append("ACL-instellingen teruggezet (nog niet toegepast; doe dat op de ACL-pagina)")
     db.log(None, "hersteld", f"Backup {name}: " + "; ".join(done), "portal")
@@ -909,6 +910,7 @@ def _load_acl():
     a.setdefault("enabled", False)
     a.setdefault("allow", [])          # ["25>50", ...] = VLAN 25 mag verbindingen starten naar VLAN 50
     a.setdefault("exceptions", [])     # zie acl_add_exception
+    a.setdefault("no_wan", [])         # [40, ...] = VLAN 40 mag niet naar internet
     a.setdefault("versions", [])       # toegepaste versies (voor terugzetten)
     return a
 
@@ -1107,6 +1109,16 @@ def desired_rules(a, nets_):
             rules.append({"desc": f"{PREFIX}{n['name']} → andere VLAN's dicht (nieuwe verbindingen)", "policy": 0,
                           "protocols": [256], "src": ("net", n["id"]), "stype": 0, "dst": ("nets", others), "dtype": 0,
                           "state": "new"})
+    # internet dicht: alles wat het VLAN naar WAN stuurt, behalve naar privé-adressen (andere sites via SD-WAN/VPN)
+    for v in sorted(a.get("no_wan") or []):
+        n = by_vlan.get(int(v))
+        if n:
+            name = f"{PREFIX}privé-netwerken"
+            groups[name] = {"name": name, "type": 0, "ipList": [{"ip": "10.0.0.0", "mask": 8}, {"ip": "172.16.0.0", "mask": 12},
+                                                                {"ip": "192.168.0.0", "mask": 16}]}
+            rules.append({"desc": f"{PREFIX}{n['name']} → internet dicht", "policy": 0, "protocols": [256],
+                          "src": ("net", n["id"]), "stype": 0, "dst": ("grp", name), "dtype": 12, "state": "auto",
+                          "wan": True})
     return rules, groups
 
 
@@ -1121,7 +1133,8 @@ def _rule_body(r, gid):
     b = {"description": r["desc"], "status": True, "policy": r["policy"], "protocols": r["protocols"],
          "sourceType": r["stype"], "sourceIds": ids(r["src"]), "destinationType": r["dtype"],
          "destinationIds": ids(r["dst"]), "syslog": False,
-         "direction": {"lanToWan": False, "lanToLan": True, "wanInIds": [], "vpnInIds": []}}
+         "direction": ({"lanToWan": True, "lanToLan": False, "wanInIds": [], "vpnInIds": []} if r.get("wan") else
+                       {"lanToWan": False, "lanToLan": True, "wanInIds": [], "vpnInIds": []})}
     if r["state"] == "new":
         b.update(stateMode=1, states={"stateNew": True, "established": False, "related": False, "invalid": True})
     else:
@@ -1140,7 +1153,8 @@ def acl_apply(a, reason="toegepast"):
     os.makedirs(SNAP_DIR, exist_ok=True)
     snap = os.path.join(SNAP_DIR, time.strftime("acl-%Y%m%d-%H%M%S.json"))
     json.dump({"acls": existing, "groups": [g for g in groups_now if str(g.get("name", "")).startswith(PREFIX)],
-               "config": {"enabled": a["enabled"], "allow": a["allow"], "exceptions": a["exceptions"]}},
+               "config": {"enabled": a["enabled"], "allow": a["allow"], "exceptions": a["exceptions"],
+                          "no_wan": a.get("no_wan", [])}},
               open(snap, "w"), indent=1)
     for f in sorted(os.listdir(SNAP_DIR))[:-30]:
         os.remove(os.path.join(SNAP_DIR, f))
@@ -1163,8 +1177,15 @@ def acl_apply(a, reason="toegepast"):
         fresh = {g["name"]: g["groupId"] for g in _groups()}
         gid = {k: v or fresh.get(k) for k, v in gid.items()}
     # 3. nieuwe regels in volgorde aanmaken (uitzonderingen, toegestaan, blokkade als laatste)
+    wan_err = []
     for r in want_rules:
-        OMADA.call("POST", f"{base}/acls/osg-acls", json=_rule_body(r, gid))
+        try:
+            OMADA.call("POST", f"{base}/acls/osg-acls", json=_rule_body(r, gid))
+        except Exception as e:  # noqa: BLE001 - internetregels als laatste; een fout daar mag de rest niet tegenhouden
+            if not r.get("wan"):
+                raise
+            wan_err.append(f"{r['desc'][len(PREFIX):]}: {e}")
+    want_rules = [r for r in want_rules if not (r.get("wan") and any(r["desc"][len(PREFIX):] in w for w in wan_err))]
     # 4. volgorde: regels van de gebruiker eerst (ongewijzigd), dan de portal-regels in onze volgorde
     if want_rules:
         after = _acl_osg()
@@ -1181,10 +1202,15 @@ def acl_apply(a, reason="toegepast"):
             except Exception:  # noqa: BLE001
                 pass
     a["versions"] = ([{"ts": int(time.time()), "enabled": a["enabled"], "allow": list(a["allow"]),
+                       "no_wan": list(a.get("no_wan", [])),
                        "exceptions": json.loads(json.dumps(a["exceptions"])), "reason": reason}] + a["versions"])[:20]
     a["applied"] = int(time.time())
     _save_acl(a)
     db.log(None, "acl", f"ACL {reason}: {len(want_rules)} portal-regel(s) op de gateway", "portal")
+    if wan_err:
+        db.log(None, "acl", "Internetregel niet geplaatst: " + "; ".join(wan_err), "portal")
+        if has_request_context():
+            flash("Internetblokkade niet geplaatst (de rest wel): " + "; ".join(wan_err), "err")
     return len(want_rules)
 
 
@@ -1195,7 +1221,7 @@ def _acl_deadman():
     if not a.get("confirm_by") or time.time() < a["confirm_by"]:
         return
     prev = a.get("rollback") or {"enabled": False, "allow": [], "exceptions": []}
-    a.update(enabled=prev["enabled"], allow=prev["allow"], exceptions=prev["exceptions"])
+    a.update(enabled=prev["enabled"], allow=prev["allow"], exceptions=prev["exceptions"], no_wan=prev.get("no_wan", []))
     a.pop("confirm_by", None)
     a.pop("rollback", None)
     _save_acl(a)
@@ -1247,6 +1273,8 @@ def acl_page():
                 vl = {n["vlan"] for n in nets_}
                 a["allow"] = sorted(p for p in request.form.getlist("allow")
                                     if ">" in p and all(int(v) in vl for v in p.split(">")) and p.split(">")[0] != p.split(">")[1])
+                wan_ok = {int(v) for v in request.form.getlist("wan") if v.isdigit()}
+                a["no_wan"] = sorted(v for v in vl if v not in wan_ok)
                 _save_acl(a)
                 flash("Matrix opgeslagen (nog niet toegepast)", "ok")
             elif act == "add_ex":
@@ -1319,12 +1347,13 @@ def acl_page():
             elif act in ("apply", "disable", "restore"):
                 prev = {"enabled": (a["versions"][0]["enabled"] if a["versions"] else False),
                         "allow": (a["versions"][0]["allow"] if a["versions"] else []),
-                        "exceptions": (a["versions"][0]["exceptions"] if a["versions"] else [])}
+                        "exceptions": (a["versions"][0]["exceptions"] if a["versions"] else []),
+                        "no_wan": (a["versions"][0].get("no_wan", []) if a["versions"] else [])}
                 if act == "disable":
                     a["enabled"] = False
                 elif act == "restore":
                     v = a["versions"][int(request.form["v"])]
-                    a.update(enabled=v["enabled"], allow=v["allow"], exceptions=v["exceptions"])
+                    a.update(enabled=v["enabled"], allow=v["allow"], exceptions=v["exceptions"], no_wan=v.get("no_wan", []))
                 else:
                     a["enabled"] = True
                     me = _client_net(request.remote_addr or "", nets_)
@@ -1378,7 +1407,8 @@ def acl_page():
     opt_count = len(_props) + len(_warns)
     pending = sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
         a["exceptions"] != (a["versions"][0]["exceptions"] if a["versions"] else []) or \
-        a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False)
+        a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False) or \
+        sorted(a.get("no_wan", [])) != sorted((a["versions"][0].get("no_wan", []) if a["versions"] else []))
     return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
                            devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)

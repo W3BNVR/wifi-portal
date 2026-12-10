@@ -35,6 +35,7 @@
               background:var(--hover) }
   .editform[hidden] { display:none }
   .editform label { display:grid; gap:3px; font-size:13px } .editform .wide { flex:1; min-width:220px }
+  table.mx td.wan, table.mx th.wan { background:color-mix(in srgb,var(--acc) 6%,var(--card)); border-left:2px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
 </style>
 
 <section class="card">
@@ -47,7 +48,9 @@
   <p class="muted">Standaard zit alles dicht: een VLAN mag alleen verbindingen starten naar een ander VLAN als je dat hieronder
     aanvinkt (of met een uitzondering). Antwoorden op toegestane verbindingen komen altijd terug, dus “User → IoT” aan en
     “IoT → User” uit betekent: je telefoon kan de lampen bedienen, maar de lampen kunnen niet zelf je telefoon benaderen.
-    Verkeer binnen hetzelfde VLAN, naar de gateway (DHCP/DNS) en naar internet blijft gewoon werken.</p>
+    Verkeer binnen hetzelfde VLAN en naar de gateway (DHCP/DNS) blijft gewoon werken. Internet staat per VLAN aan;
+    haal het vinkje in de kolom <strong>Internet</strong> weg om een heel VLAN van internet af te sluiten (andere sites via
+    SD-WAN blijven bereikbaar).</p>
   {% if me %}<p class="muted">Je zit zelf nu in <strong>{{ me.name }}</strong>.</p>{% endif %}
 </section>
 
@@ -56,7 +59,7 @@
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="matrix">
     <div class="wrap"><table class="mx">
-      <tr><th class="r">van ↓ / naar →</th>{% for d in nets %}<th>{{ d.name }}<br><span class="muted">{{ d.vlan }}</span></th>{% endfor %}</tr>
+      <tr><th class="r">van ↓ / naar →</th>{% for d in nets %}<th>{{ d.name }}<br><span class="muted">{{ d.vlan }}</span></th>{% endfor %}<th class="wan">🌐 Internet</th></tr>
       {% for s in nets %}
       <tr><th class="r">{{ s.name }} <span class="muted">{{ s.vlan }}</span></th>
         {% for d in nets %}
@@ -64,7 +67,8 @@
           {% else %}{% set k = s.vlan ~ '>' ~ d.vlan %}
           <td title="{{ s.name }} mag verbindingen starten naar {{ d.name }}"><input type="checkbox" name="allow" value="{{ k }}" {{ 'checked' if k in a.allow }}></td>
           {% endif %}
-        {% endfor %}</tr>
+        {% endfor %}
+        <td class="wan" title="{{ s.name }} mag naar internet"><input type="checkbox" name="wan" value="{{ s.vlan }}" {{ '' if s.vlan in (a.no_wan or []) else 'checked' }}></td></tr>
       {% endfor %}
     </table></div>
     <div style="margin-top:8px"><button>Matrix opslaan</button> <span class="muted">Opslaan past nog niets toe op de gateway.</span></div>
