@@ -1366,7 +1366,12 @@ def acl_page():
             continue
         devs.append({"mac": mac, "name": dev_name(mac, x, inv), "ip": ip, "online": mac in act,
                      "vlan": d.get("network") or "", "random": is_random_mac(mac)})
-    devs.sort(key=lambda r: (r["vlan"], r["name"].lower()))
+    def _ipkey(ip):
+        try:
+            return (0, int(ipaddress.ip_address(ip)))
+        except ValueError:
+            return (1, 0)
+    devs.sort(key=lambda r: (r["vlan"], _ipkey(r["ip"]), r["name"].lower()))   # per VLAN op IP-adres
     me = _client_net(request.remote_addr or "", nets_)
     _props, _warns = acl_optimize(a["exceptions"], inv, act)
     opt = (_props, _warns) if request.args.get("opt") else None
