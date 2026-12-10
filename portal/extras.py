@@ -1096,11 +1096,17 @@ def desired_rules(a, nets_):
         return name
 
     for i, x in enumerate(a["exceptions"], 1):
-        if not x.get("src_ip"):
+        src_vlan = x.get("src_kind") == "vlan"          # bron = heel VLAN (src = VLAN-id)
+        if src_vlan:
+            sn_ = by_vlan.get(int(x["src"]))
+            if not sn_:
+                continue
+        elif not x.get("src_ip"):
             continue
         proto, _ = PROTO.get(x.get("proto") or "all", PROTO["all"])
         ports = (x.get("ports") or "").replace(" ", "")
-        src = ip_group(x["src_ip"])
+        src = ("net", sn_["id"]) if src_vlan else ("grp", ip_group(x["src_ip"]))
+        stype = 0 if src_vlan else 1
         if x["dst_kind"] == "vlan":
             n = by_vlan.get(int(x["dst"]))
             if not n:
@@ -1115,7 +1121,7 @@ def desired_rules(a, nets_):
                 continue
             dst, dtype = ip_group(x["dst_ip"], 32, ports or None), (2 if ports else 1)
         rules.append({"desc": f"{PREFIX}[{i:02d}] uitz. {_ex_label(x)}"[:512], "policy": 1, "protocols": proto,
-                      "src": ("grp", src), "stype": 1, "dst": dst if dtype == 0 else ("grp", dst), "dtype": dtype,
+                      "src": src, "stype": stype, "dst": dst if dtype == 0 else ("grp", dst), "dtype": dtype,
                       "state": "auto"})
         if x.get("retour"):
             # retourverkeer: alles van het doel terug naar de bron toestaan, ook verbindingen die het doel zelf
@@ -1125,7 +1131,7 @@ def desired_rules(a, nets_):
             else:
                 rsrc, rstype = ("grp", ip_group(x["dst_ip"])), 1
             rules.append({"desc": f"{PREFIX}[{i:02d}] retour {_ex_label(x)}"[:512], "policy": 1, "protocols": [256],
-                          "src": rsrc, "stype": rstype, "dst": ("grp", src), "dtype": 1, "state": "auto"})
+                          "src": rsrc, "stype": rstype, "dst": src, "dtype": stype, "state": "auto"})
     for pair in sorted(a["allow"]):
         s, d = (int(v) for v in pair.split(">"))
         if s in by_vlan and d in by_vlan:
