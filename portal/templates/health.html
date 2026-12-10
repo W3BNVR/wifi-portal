@@ -22,7 +22,7 @@
   <section class="card"><div class="s">Verbindingstijd (24 u)</div><div class="v">{{ summ.tcp if summ.tcp is not none else '—' }} <small>ms</small></div><div class="s">naar 1.1.1.1</div></section>
   <section class="card"><div class="s">DNS (24 u)</div><div class="v">{{ summ.dns if summ.dns is not none else '—' }} <small>ms</small></div><div class="s">via de gateway</div></section>
   <section class="card"><div class="s">Laatste snelheidsmeting</div><div class="v">{{ summ.mbps if summ.mbps is not none else '—' }} <small>Mbit/s</small></div>
-    <div class="s">{% if summ.mbps_ts %}{{ (summ.mbps_ts * 1000)|ago }} · {% endif %}elke 3 uur, 10 MB</div></section>
+    <div class="s">{% if summ.mbps_ts %}{{ (summ.mbps_ts * 1000)|ago }} · {% endif %}elke 3 uur, 10 MB{% if state.speed_err %} · <span title="{{ state.speed_err }}">laatste meting mislukt</span>{% endif %}</div></section>
 </div>
 
 <section class="card">
@@ -38,7 +38,7 @@
   <h2>{{ ic.i('router', 22) }}Internetlijn (WAN)</h2>
   {% for w in state.wan or [] %}
   <div class="row"><div class="inline"><span style="flex:1"><strong>{{ w.name }}</strong>
-    <span class="muted">{{ w.ip }}{{ ' · ' ~ w.isp if w.isp }}{{ ' · ' ~ w.speed if w.speed }}{{ ' · ' ~ w.error if w.error }}</span></span>
+    <span class="muted">{{ w.ip }}{{ ' · ' ~ w.isp if w.isp }}{{ ' · link ' ~ w.speed if w.speed }}{{ ' · ' ~ w.latency ~ ' ms' if w.latency is not none }}{{ ' · ' ~ w.loss ~ '% verlies' if w.loss is not none }}{{ ' · ' ~ w.error if w.error }}</span></span>
     <span class="st {{ 'up' if w.up else ('down' if w.up is sameas false else 'unk') }}">{{ 'online' if w.up else ('offline' if w.up is sameas false else 'onbekend') }}</span></div></div>
   {% else %}<p class="muted">Nog geen gegevens; de eerste meting volgt binnen 5 minuten.</p>{% endfor %}
 </section>

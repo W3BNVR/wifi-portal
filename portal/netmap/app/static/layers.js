@@ -4,7 +4,7 @@
 const LAYERS = [["acl", "ACL's"], ["expo", "Blootstelling"], ["health", "Gezondheid"], ["ip", "IP-beheer"]];
 const LC = {acl: "#5DCAA5", expo: "#ef5350", health: "#f5a524", ip: "#2fb8d6", allow: "#3ccf8e", deny: "#ef5350", reply: "#f5a524", same: "#3a4150", def: "#2f6b52"};
 let layers = new Set();
-try { layers = new Set(JSON.parse(localStorage.getItem("netmap.layers") || "[]")); } catch { /* geen opslag */ }
+try { layers = new Set(JSON.parse(localStorage.getItem("netmap.layers") || '["acl"]')); } catch { layers = new Set(["acl"]); }   // ACL-laag standaard aan
 const saveLayers = () => { try { localStorage.setItem("netmap.layers", JSON.stringify([...layers])); } catch { /* */ } };
 
 function layerChipsHtml() {

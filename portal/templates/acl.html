@@ -83,7 +83,8 @@
 </section>
 
 <section class="card">
-  <h2>Matrix <span class="muted">· rij = van, kolom = naar</span></h2>
+  <div class="inline" style="justify-content:space-between"><h2>Matrix <span class="muted">· rij = van, kolom = naar</span></h2>
+    <a class="btnlink" href="{{ url_for('nm_map') }}">Bekijk op de netwerkkaart</a></div>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="matrix">
     <div class="wrap"><table class="mx">

@@ -62,7 +62,8 @@ def _http():
 
 def _speed():
     t = time.perf_counter()
-    n = len(urllib.request.urlopen("https://speed.cloudflare.com/__down?bytes=10000000", timeout=40).read())
+    req = urllib.request.Request("https://speed.cloudflare.com/__down?bytes=10000000", headers={"User-Agent": "curl/8.5"})
+    n = len(urllib.request.urlopen(req, timeout=40).read())
     return round(n * 8 / (time.perf_counter() - t) / 1e6, 1)
 
 
@@ -109,7 +110,9 @@ def _wan():
         out.append({"name": p.get("name") or p.get("portName") or f"WAN {p.get('port', '')}",
                     "up": bool(p.get("internetState", p.get("status", 0)) in (1, True) or p.get("linkStatus") == 1),
                     "ip": p.get("ip") or p.get("wanIp") or "", "isp": p.get("ispName") or p.get("isp") or "",
-                    "speed": p.get("speed") or p.get("linkSpeed") or "", "raw": p})
+                    "speed": {1: "10 Mbit/s", 2: "100 Mbit/s", 3: "1 Gbit/s", 4: "2,5 Gbit/s", 5: "10 Gbit/s"}.get(p.get("speed"), ""),
+                    "latency": p.get("latency"), "loss": p.get("loss"),
+                    "dns": (p.get("wanPortIpv4Config") or {}).get("priDns", "")})
     return out
 
 
@@ -131,8 +134,8 @@ def sample():
         try:
             mbps = _speed()
             STATE["speed_ts"] = now
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as e:  # noqa: BLE001
+            STATE["speed_err"] = str(e)[:160]
     try:
         wan = _wan()
     except Exception as e:  # noqa: BLE001
