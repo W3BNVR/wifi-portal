@@ -165,12 +165,12 @@
   <form method="post" style="display:grid;gap:8px;margin-top:8px">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_ex">
     <div class="inline">
-      <label><input type="radio" name="src_kind" value="device" checked onchange="sk(this)"> van één apparaat</label>
-      <label><input type="radio" name="src_kind" value="vlan" onchange="sk(this)"> van een heel VLAN</label>
+      <label><input type="radio" name="src_kind" value="vlan" checked onchange="sk(this)"> van een heel VLAN</label>
+      <label><input type="radio" name="src_kind" value="device" onchange="sk(this)"> van één apparaat</label>
     </div>
-    <select name="src_vlan" id="sv" style="display:none">{% for n in nets %}<option value="{{ n.vlan }}">{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
-    <label id="sdl">
-      <select name="src" id="sd" required style="width:100%">
+    <select name="src_vlan" id="sv">{% for n in nets %}<option value="{{ n.vlan }}">{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
+    <label id="sdl" style="display:none">
+      <select name="src" id="sd" style="width:100%">
         {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
           {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}{{ '' if d.online else ' · offline' }}</option>{% endfor %}
         </optgroup>{% endfor %}
