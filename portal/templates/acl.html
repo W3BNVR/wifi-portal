@@ -21,6 +21,16 @@
   .btnlink { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:10px; cursor:pointer; text-decoration:none;
              color:var(--ink); background:var(--card); font:inherit; white-space:nowrap }
   .btnlink:hover { background:var(--hover) }
+  .tog { padding:6px 12px; border-radius:10px; font:inherit; white-space:nowrap; cursor:pointer }
+  .tog.off { background:var(--card); color:var(--mute); border:1px solid var(--line) }
+  .tog.off:hover { background:var(--hover); color:var(--ink) }
+  .tog.on { background:color-mix(in srgb,var(--ok) 14%,var(--card)); color:var(--ok); border:1px solid color-mix(in srgb,var(--ok) 45%,var(--line)); font-weight:600 }
+  .optbtn { display:inline-flex; gap:8px; align-items:center; padding:7px 14px; border-radius:10px; text-decoration:none; font-weight:600;
+            color:var(--acc); background:color-mix(in srgb,var(--acc) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
+  .optbtn:hover { background:color-mix(in srgb,var(--acc) 16%,var(--card)) }
+  .optbtn .cnt { background:var(--acc); color:var(--onacc); border-radius:99px; padding:0 7px; font-size:12px }
+  .opthint { display:block; margin:6px 0 10px; padding:10px 14px; border-radius:10px; text-decoration:none; color:var(--ink);
+             background:color-mix(in srgb,var(--acc) 7%,var(--card)); border:1px dashed color-mix(in srgb,var(--acc) 45%,var(--line)) }
   .editform { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:end; padding:10px 12px; margin-top:4px; border-radius:10px;
               background:var(--hover) }
   .editform[hidden] { display:none }
@@ -64,8 +74,12 @@
 <section class="card">
   <div class="inline" style="justify-content:space-between">
     <h2>Uitzonderingen per apparaat <span class="muted">· {{ a.exceptions|length }}</span></h2>
-    {% if a.exceptions|length > 1 and opt is none %}<a class="ghost btnlink" href="{{ url_for('acl_page', opt=1) }}#opt">Regels optimaliseren</a>{% endif %}
+    {% if opt is none %}<a class="optbtn" href="{{ url_for('acl_page', opt=1) }}#opt">✨ Optimalisatievoorstel{% if opt_count %} <span class="cnt">{{ opt_count }}</span>{% endif %}</a>{% endif %}
   </div>
+  {% if opt is none and opt_count %}
+  <a class="opthint" href="{{ url_for('acl_page', opt=1) }}#opt"><b>{{ opt_count }} verbetering{{ 'en' if opt_count != 1 }} mogelijk</b>
+    — regels samenvoegen, overbodige regels of een verouderd IP. <u>Bekijk het voorstel</u></a>
+  {% endif %}
   {% if opt is not none %}{% set props, warns = opt %}
   <div class="optbox" id="opt">
     <h3>Verbetervoorstel</h3>
@@ -91,11 +105,10 @@
   {% for x in a.exceptions %}
   <div class="row"><div class="inline">
     <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
-      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}
-      {% if x.retour %}<span class="tag ok" title="Het doel mag ook terug naar de bron, ook nieuwe verbindingen (bv. een videostroom)">retourverkeer</span>{% endif %}</span>
+      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}</span>
     <form method="post" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retour_ex"><input type="hidden" name="id" value="{{ x.id }}">
-      <button class="btnlink" title="Retourverkeer van het doel naar de bron aan- of uitzetten">{{ 'Retour uit' if x.retour else 'Retour aan' }}</button>
+      <button class="tog {{ 'on' if x.retour else 'off' }}" title="Retourverkeer staat {{ 'aan' if x.retour else 'uit' }}; klik om {{ 'uit' if x.retour else 'aan' }} te zetten">{{ '✓ Retour aan' if x.retour else 'Retour uit' }}</button>
     </form>
     <button type="button" class="btnlink" onclick="document.getElementById('ed{{ x.id }}').toggleAttribute('hidden')">Bewerken</button>
     <form method="post" class="inline" onsubmit="return confirm('Uitzondering verwijderen?')">

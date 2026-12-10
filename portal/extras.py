@@ -1368,12 +1368,14 @@ def acl_page():
                      "vlan": d.get("network") or "", "random": is_random_mac(mac)})
     devs.sort(key=lambda r: (r["vlan"], r["name"].lower()))
     me = _client_net(request.remote_addr or "", nets_)
-    opt = acl_optimize(a["exceptions"], inv, act) if request.args.get("opt") else None
+    _props, _warns = acl_optimize(a["exceptions"], inv, act)
+    opt = (_props, _warns) if request.args.get("opt") else None
+    opt_count = len(_props) + len(_warns)
     pending = sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
         a["exceptions"] != (a["versions"][0]["exceptions"] if a["versions"] else []) or \
         a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False)
     return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
-                           devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt,
+                           devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)
 
 
