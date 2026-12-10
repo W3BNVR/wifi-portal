@@ -1,6 +1,21 @@
 {% extends "base.html" %}
 {% block pagetitle %}ACL tussen VLAN's{% endblock %}
 {% block body %}
+{% macro side(s, label_vlan, label_dev, kind='vlan', vlans=[], dev=none, multi=false) %}
+  <div class="side" data-side="{{ s }}">
+    <div class="inline">
+      <label><input type="radio" name="{{ s }}_kind" value="vlan" {{ 'checked' if kind == 'vlan' }} onchange="tg(this)"> {{ label_vlan }}</label>
+      <label><input type="radio" name="{{ s }}_kind" value="device" {{ 'checked' if kind != 'vlan' }} onchange="tg(this)"> {{ label_dev }}</label>
+    </div>
+    <select name="{{ s }}_vlan" class="pv" {{ ('multiple size=' ~ nets|length) if multi }} style="width:100%{{ ';display:none' if kind != 'vlan' }}">
+      {% for n in nets %}<option value="{{ n.vlan }}" {{ 'selected' if n.vlan in vlans }}>{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
+    {% if multi %}<span class="muted pvh" style="font-size:12px{{ ';display:none' if kind != 'vlan' }}">Meerdere VLAN's kiezen met Ctrl/⌘; per combinatie komt er een eigen uitzondering.</span>{% endif %}
+    <select name="{{ s }}_dev" class="pd" style="width:100%{{ ';display:none' if kind == 'vlan' }}">
+      {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
+        {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }} {{ 'selected' if d.mac == dev }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}{{ '' if d.online else ' · offline' }}</option>{% endfor %}
+      </optgroup>{% endfor %}</select>
+  </div>
+{% endmacro %}
 <style>
   table.mx { border-collapse:collapse; width:100%; font-size:13px }
   table.mx th, table.mx td { border:1px solid var(--line); padding:6px; text-align:center }
@@ -40,6 +55,8 @@
   .tres.ok { border-color:color-mix(in srgb,var(--ok) 45%,var(--line)); background:color-mix(in srgb,var(--ok) 9%,var(--card)) }
   .tres.bad { border-color:color-mix(in srgb,var(--err) 45%,var(--line)); background:color-mix(in srgb,var(--err) 8%,var(--card)) }
   .rf .pick { display:grid; gap:4px; min-width:260px; flex:1 } .rf .msel { min-height:110px } .rf .tsel { width:100% }
+  .editform .sides { display:grid; grid-template-columns:1fr 1fr; gap:12px; flex-basis:100% } .side { display:grid; gap:6px; margin-top:4px }
+  @media (max-width:800px) { .editform .sides { grid-template-columns:1fr } }
 </style>
 
 <section class="card">
@@ -153,6 +170,10 @@
   </div>
   <form method="post" class="editform" id="ed{{ x.id }}" hidden>
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit_ex"><input type="hidden" name="id" value="{{ x.id }}">
+    <div class="sides">
+      <div><b>Van</b>{{ side('src', 'heel VLAN', 'één apparaat', 'vlan' if x.src_kind == 'vlan' else 'device', [x.src|int] if x.src_kind == 'vlan' else [], x.src if x.src_kind != 'vlan' else none) }}</div>
+      <div><b>Naar</b>{{ side('dst', 'heel VLAN', 'één apparaat', x.dst_kind, [x.dst|int] if x.dst_kind == 'vlan' else [], x.dst if x.dst_kind != 'vlan' else none) }}</div>
+    </div>
     <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if (x.proto or 'all') == k }}>{{ v[1] }}</option>{% endfor %}</select></label>
     <label>Poort(en) <input type="text" name="ports" value="{{ x.ports or '' }}" placeholder="leeg = alle"></label>
     <label class="wide">Opmerking <input type="text" name="note" value="{{ x.note or '' }}" maxlength="200"></label>
@@ -164,27 +185,8 @@
   <details style="margin-top:8px" {{ 'open' if not a.exceptions }}><summary><strong>Uitzondering toevoegen</strong></summary>
   <form method="post" style="display:grid;gap:8px;margin-top:8px">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_ex">
-    <div class="inline">
-      <label><input type="radio" name="src_kind" value="vlan" checked onchange="sk(this)"> van een heel VLAN</label>
-      <label><input type="radio" name="src_kind" value="device" onchange="sk(this)"> van één apparaat</label>
-    </div>
-    <select name="src_vlan" id="sv">{% for n in nets %}<option value="{{ n.vlan }}">{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
-    <label id="sdl" style="display:none">
-      <select name="src" id="sd" style="width:100%">
-        {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
-          {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}{{ '' if d.online else ' · offline' }}</option>{% endfor %}
-        </optgroup>{% endfor %}
-      </select></label>
-    <div class="inline">
-      <label><input type="radio" name="dst_kind" value="vlan" checked onchange="dk(this)"> naar een heel VLAN</label>
-      <label><input type="radio" name="dst_kind" value="device" onchange="dk(this)"> naar één apparaat</label>
-    </div>
-    <select name="dst_vlan" id="dv">{% for n in nets %}<option value="{{ n.vlan }}">{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
-    <select name="dst_dev" id="dd" style="display:none">
-      {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
-        {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}</option>{% endfor %}
-      </optgroup>{% endfor %}
-    </select>
+    {{ side('src', "van een of meer VLAN's", 'van één apparaat', 'vlan', [], none, true) }}
+    {{ side('dst', "naar een of meer VLAN's", 'naar één apparaat', 'vlan', [], none, true) }}
     <div class="inline">
       <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}">{{ v[1] }}</option>{% endfor %}</select></label>
       <label>Poort(en) <input type="text" name="ports" placeholder="leeg = alle, of 443,1883,8000-8010" style="width:220px"></label>
@@ -317,9 +319,9 @@
 </section>
 
 <script>
-function sk(r){ const v=r.value==='vlan', s=document.getElementById('sd'); document.getElementById('sv').style.display=v?'':'none';
-  document.getElementById('sdl').style.display=v?'none':''; s.required=!v; }
-function dk(r){ const v=r.value==='vlan'; document.getElementById('dv').style.display=v?'':'none'; document.getElementById('dd').style.display=v?'none':''; }
+function tg(r){ const s=r.closest('.side'), v=r.value==='vlan';
+  s.querySelector('.pv').style.display=v?'':'none'; const h=s.querySelector('.pvh'); if(h) h.style.display=v?'':'none';
+  s.querySelector('.pd').style.display=v?'none':''; }
 {% if confirm_left > 0 %}
 setTimeout(()=>fetch('{{ url_for('acl_confirm') }}', {method:'POST', body:new URLSearchParams({csrf:'{{ csrf }}'})})
   .then(r=>r.json()).then(j=>{ if(j.ok){ const d=document.getElementById('dm'); d.className='flash ok';

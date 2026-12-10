@@ -946,6 +946,51 @@ def _ex_label(x, inv=None):
     return f"{src} {'⇄' if x.get('retour') else '→'} {dst} ({p}{ports})"
 
 
+def _ex_side(f, side, sid, nets_, notes, multi=False):
+    """Bron of doel uit het formulier: [{'kind','val','ip','name'}]; bij VLAN's eventueel meerdere."""
+    inv = db.devices()
+    if f.get(f"{side}_kind", "vlan") == "vlan":
+        vals = f.getlist(f"{side}_vlan") if multi else [f.get(f"{side}_vlan")]
+        out = []
+        for v in vals:
+            if v in (None, ""):
+                continue
+            n = next((n for n in nets_ if n["vlan"] == int(v)), None)
+            if n:
+                out.append({"kind": "vlan", "val": int(v), "ip": None, "name": f"VLAN {n['name']}", "net": n})
+        if not out:
+            raise OmadaError(f"Kies minstens één VLAN bij {'Van' if side == 'src' else 'Naar'}")
+        return out
+    mac = norm_mac(f.get(f"{side}_dev") or f.get("src" if side == "src" else "dst_dev") or "")
+    if not mac:
+        raise OmadaError(f"Kies een apparaat bij {'Van' if side == 'src' else 'Naar'}")
+    ip, how = _ensure_fixed_ip(sid, mac, nets_)
+    notes.append(f"{'bron' if side == 'src' else 'doel'} {ip} ({how})")
+    return [{"kind": "device", "val": mac, "ip": ip, "name": (inv.get(mac) or {}).get("name") or mac}]
+
+
+def _ex_same(s_, d_, nets_):
+    """Zitten bron en doel in hetzelfde VLAN (dan gaat het verkeer niet langs de gateway)?"""
+    def vl(e):
+        if e["kind"] == "vlan":
+            return e["val"]
+        n = _client_net(e["ip"] or "", nets_) if e["ip"] else None
+        return n["vlan"] if n else None
+    if s_["kind"] == "device" and d_["kind"] == "device" and s_["val"] == d_["val"]:
+        return True
+    a, b = vl(s_), vl(d_)
+    return a is not None and a == b
+
+
+def _ex_fields(s_, d_):
+    out = {"src_kind": s_["kind"], "src": s_["val"], "src_ip": s_["ip"], "src_name": s_["name"],
+           "dst_kind": d_["kind"], "dst": d_["val"],
+           "dst_name": d_["net"]["name"] if d_["kind"] == "vlan" else d_["name"]}
+    if d_["kind"] != "vlan":
+        out["dst_ip"] = d_["ip"]
+    return out
+
+
 def _check_ports(proto, ports):
     """Controleert poorten ('443,1883,8000-8010'); geeft de opgeschoonde tekst terug."""
     ports = (ports or "").replace(" ", "")
@@ -1330,44 +1375,30 @@ def acl_page():
                 _save_acl(a)
                 flash("Matrix opgeslagen (nog niet toegepast)", "ok")
             elif act == "add_ex":
-                skind = request.form.get("src_kind", "device")
-                kind = request.form.get("dst_kind", "vlan")
                 proto = request.form.get("proto", "all")
                 ports = _check_ports(proto, request.form.get("ports", ""))
-                inv = db.devices()
                 notes = []
-                if skind == "vlan":                       # bron = een heel VLAN
-                    sv = int(request.form["src_vlan"])
-                    sn_ = next(n for n in nets_ if n["vlan"] == sv)
-                    if kind == "vlan" and int(request.form.get("dst_vlan", -1)) == sv:
-                        raise OmadaError("Bron en doel zijn hetzelfde VLAN; dat verkeer gaat niet langs de gateway")
-                    src, src_ip, src_name = sv, None, f"VLAN {sn_['name']}"
-                else:
-                    src = norm_mac(request.form["src"])
-                    src_ip, how = _ensure_fixed_ip(sid, src, nets_)
-                    notes.append(f"bron {src_ip} ({how})")
-                    src_name = (inv.get(src) or {}).get("name") or src
-                x = {"id": int(time.time() * 1000), "src_kind": skind, "src": src, "src_ip": src_ip,
-                     "src_name": src_name, "dst_kind": kind, "proto": proto,
-                     "ports": ports, "note": request.form.get("note", "")[:200],
-                     "retour": request.form.get("retour") == "1"}
-                if kind == "vlan":
-                    v = int(request.form["dst_vlan"])
-                    n = next(n for n in nets_ if n["vlan"] == v)
-                    x.update(dst=v, dst_name=n["name"])
-                else:
-                    dst = norm_mac(request.form["dst_dev"])
-                    if dst == src:
-                        raise OmadaError("Bron en doel zijn hetzelfde apparaat")
-                    if skind == "vlan" and _client_net((act_ip := (inv.get(dst) or {}).get("ip") or ""), nets_) and \
-                            _client_net(act_ip, nets_)["vlan"] == src:
-                        raise OmadaError("Het doel zit zelf in dat VLAN; dat verkeer gaat niet langs de gateway")
-                    dst_ip, how2 = _ensure_fixed_ip(sid, dst, nets_)
-                    notes.append(f"doel {dst_ip} ({how2})")
-                    x.update(dst=dst, dst_ip=dst_ip, dst_name=(inv.get(dst) or {}).get("name") or dst)
-                a["exceptions"].append(x)
+                srcs = _ex_side(request.form, "src", sid, nets_, notes, multi=True)
+                dsts = _ex_side(request.form, "dst", sid, nets_, notes, multi=True)
+                made, skipped, base = [], [], int(time.time() * 1000)
+                for s_ in srcs:
+                    for d_ in dsts:
+                        why = _ex_same(s_, d_, nets_)
+                        if why:
+                            skipped.append(f"{s_['name']} → {d_['name']}")
+                            continue
+                        x = {"id": base + len(made), **_ex_fields(s_, d_), "proto": proto, "ports": ports,
+                             "note": request.form.get("note", "")[:200], "retour": request.form.get("retour") == "1"}
+                        a["exceptions"].append(x)
+                        made.append(x)
+                if not made:
+                    raise OmadaError("Geen uitzondering gemaakt: bron en doel zitten in hetzelfde VLAN, dat verkeer gaat niet langs de gateway")
                 _save_acl(a)
-                flash(f"Uitzondering toegevoegd: {_ex_label(x)}{' — ' + '; '.join(notes) if notes else ''}. Nog niet toegepast.", "ok")
+                msg = (f"Uitzondering toegevoegd: {_ex_label(made[0])}" if len(made) == 1
+                       else f"{len(made)} uitzonderingen toegevoegd: " + "; ".join(_ex_label(x) for x in made))
+                if skipped:
+                    msg += f". Overgeslagen (zelfde VLAN): {', '.join(skipped)}"
+                flash(f"{msg}{' — ' + '; '.join(notes) if notes else ''}. Nog niet toegepast.", "ok")
             elif act == "edit_ex":
                 xid = int(request.form["id"])
                 x = next((x for x in a["exceptions"] if x["id"] == xid), None)
@@ -1376,6 +1407,15 @@ def acl_page():
                 proto = request.form.get("proto", "all")
                 if proto not in PROTO:
                     raise OmadaError("Onbekend protocol")
+                notes = []
+                if request.form.get("src_kind") and request.form.get("dst_kind"):
+                    s_ = _ex_side(request.form, "src", sid, nets_, notes)[0]
+                    d_ = _ex_side(request.form, "dst", sid, nets_, notes)[0]
+                    if _ex_same(s_, d_, nets_):
+                        raise OmadaError("Bron en doel zitten in hetzelfde VLAN; dat verkeer gaat niet langs de gateway")
+                    for k in ("src_ip", "dst_ip"):
+                        x.pop(k, None)
+                    x.update(_ex_fields(s_, d_))
                 x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
                          note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1")
                 _save_acl(a)
