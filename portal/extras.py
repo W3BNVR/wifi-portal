@@ -940,6 +940,113 @@ def _ex_label(x, inv=None):
     return f"{src} {'⇄' if x.get('retour') else '→'} {dst} ({p}{ports})"
 
 
+def _check_ports(proto, ports):
+    """Controleert poorten ('443,1883,8000-8010'); geeft de opgeschoonde tekst terug."""
+    ports = (ports or "").replace(" ", "")
+    if ports:
+        for p in ports.split(","):
+            lo, _, hi = p.partition("-")
+            if not (lo.isdigit() and 0 < int(lo) < 65536 and (not hi or (hi.isdigit() and int(lo) <= int(hi) < 65536))):
+                raise OmadaError(f"Ongeldige poort '{p}' (gebruik bv. 443,1883 of 8000-8010)")
+        if proto not in ("tcp", "udp", "tcpudp"):
+            raise OmadaError("Kies bij poorten TCP, UDP of TCP+UDP")
+    return ports
+
+
+def _port_ranges(ports):
+    out = []
+    for p in (ports or "").split(","):
+        if p:
+            lo, _, hi = p.partition("-")
+            out.append((int(lo), int(hi or lo)))
+    return out
+
+
+def _ports_text(ranges):
+    """Poortbereiken samenvoegen en sorteren: [(80,80),(443,443),(8000,8001),(8001,8010)] -> '80,443,8000-8010'."""
+    merged = []
+    for lo, hi in sorted(ranges):
+        if merged and lo <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], hi)
+        else:
+            merged.append([lo, hi])
+    return ",".join(str(lo) if lo == hi else f"{lo}-{hi}" for lo, hi in merged)
+
+
+def _covers(big, small):
+    """Dekt uitzondering 'big' alles wat 'small' toestaat (zelfde bron en doel)?"""
+    pb, ps = set(PROTO[big.get("proto") or "all"][0]), set(PROTO[small.get("proto") or "all"][0])
+    if 256 not in pb and not ps <= pb:
+        return False
+    if not big.get("ports"):
+        return True
+    if not small.get("ports") or 256 in ps:
+        return False
+    rb = _port_ranges(big["ports"])
+    return all(any(blo <= lo and hi <= bhi for blo, bhi in rb) for lo, hi in _port_ranges(small["ports"]))
+
+
+def acl_optimize(exs, inv=None, live=None):
+    """Verbetervoorstel voor de uitzonderingen: overbodige regels weg en regels tussen dezelfde apparaten met
+    hetzelfde protocol samenvoegen tot één regel. Verandert niets; geeft voorstellen + waarschuwingen terug."""
+    inv, live = inv or {}, live or {}
+    groups = {}
+    for x in exs:
+        groups.setdefault((x["src"], x["dst_kind"], str(x["dst"])), []).append(x)
+    props = []
+    for key, xs in groups.items():
+        if len(xs) < 2:
+            continue
+        rest = list(xs)
+        # a. overbodig: een andere regel staat al alles toe wat deze regel toestaat
+        for x in list(rest):
+            big = next((y for y in rest if y is not x and _covers(y, x) and not (_covers(x, y) and y["id"] > x["id"])), None)
+            if big:
+                rest.remove(x)
+                props.append({"kind": "weg", "ids": [x["id"], big["id"]], "keep": big["id"],
+                              "new": {**big, "retour": bool(big.get("retour") or x.get("retour")),
+                                      "note": _join_notes([big, x])},
+                              "before": [x, big], "why": "wordt al helemaal gedekt door de andere regel"})
+        # b. samenvoegen: zelfde protocol, alleen poorten verschillen
+        by_proto = {}
+        for x in rest:
+            if x.get("ports"):
+                by_proto.setdefault(x.get("proto"), []).append(x)
+        for proto, ys in by_proto.items():
+            if len(ys) < 2:
+                continue
+            ys.sort(key=lambda y: y["id"])
+            # overbodige regels die door één van deze regels gedekt worden, gaan mee in dit ene voorstel
+            ids = {y["id"] for y in ys}
+            absorbed = [pr for pr in props if pr["kind"] == "weg" and pr["keep"] in ids]
+            for pr in absorbed:
+                props.remove(pr)
+            extra = [pr["before"][0] for pr in absorbed]
+            allx = sorted(ys + extra, key=lambda y: y["id"])
+            ports = _ports_text([r for y in ys for r in _port_ranges(y["ports"])])
+            new = {**ys[0], "ports": ports, "retour": any(y.get("retour") for y in allx), "note": _join_notes(allx)}
+            why = f"{len(allx)} regels met {PROTO[proto][1]} tussen dezelfde apparaten → één regel"
+            props.append({"kind": "samen", "ids": [y["id"] for y in allx], "keep": ys[0]["id"], "new": new,
+                          "before": allx, "why": why})
+    # waarschuwingen: het IP in de regel klopt niet meer met wat Omada nu ziet
+    warns = []
+    for x in exs:
+        for side, mac, ip in (("bron", x["src"], x.get("src_ip")), ("doel", x["dst"] if x["dst_kind"] == "device" else None, x.get("dst_ip"))):
+            now = (live.get(mac) or {}).get("ip") if mac else None
+            if mac and ip and now and now != ip:
+                warns.append(f"{_ex_label(x, inv)}: {side} heeft nu IP {now}, de regel gebruikt nog {ip}")
+    return props, warns
+
+
+def _join_notes(xs):
+    seen = []
+    for x in xs:
+        n = (x.get("note") or "").strip()
+        if n and n not in seen:
+            seen.append(n)
+    return "; ".join(seen)[:200]
+
+
 def desired_rules(a, nets_):
     """Bouwt de gewenste portal-regels in volgorde: uitzonderingen, toegestane VLAN-paren, blokkade."""
     by_vlan = {n["vlan"]: n for n in nets_}
@@ -1146,14 +1253,7 @@ def acl_page():
                 src = norm_mac(request.form["src"])
                 kind = request.form.get("dst_kind", "vlan")
                 proto = request.form.get("proto", "all")
-                ports = request.form.get("ports", "").replace(" ", "")
-                if ports:
-                    for p in ports.split(","):
-                        lo, _, hi = p.partition("-")
-                        if not (lo.isdigit() and 0 < int(lo) < 65536 and (not hi or (hi.isdigit() and int(lo) <= int(hi) < 65536))):
-                            raise OmadaError(f"Ongeldige poort '{p}' (gebruik bv. 443,1883 of 8000-8010)")
-                    if proto not in ("tcp", "udp", "tcpudp"):
-                        raise OmadaError("Kies bij poorten TCP, UDP of TCP+UDP")
+                ports = _check_ports(proto, request.form.get("ports", ""))
                 inv = db.devices()
                 notes = []
                 src_ip, how = _ensure_fixed_ip(sid, src, nets_)
@@ -1176,6 +1276,34 @@ def acl_page():
                 a["exceptions"].append(x)
                 _save_acl(a)
                 flash(f"Uitzondering toegevoegd: {_ex_label(x)} — {'; '.join(notes)}. Nog niet toegepast.", "ok")
+            elif act == "edit_ex":
+                xid = int(request.form["id"])
+                x = next((x for x in a["exceptions"] if x["id"] == xid), None)
+                if not x:
+                    raise OmadaError("Uitzondering niet gevonden")
+                proto = request.form.get("proto", "all")
+                if proto not in PROTO:
+                    raise OmadaError("Onbekend protocol")
+                x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
+                         note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1")
+                _save_acl(a)
+                flash(f"Uitzondering aangepast: {_ex_label(x)}. Nog niet toegepast.", "ok")
+            elif act == "opt_apply":
+                props, _w = acl_optimize(a["exceptions"])
+                pick = {int(v) for v in request.form.getlist("p")}
+                done, gone = 0, set()
+                for i, pr in enumerate(props):
+                    if i not in pick or gone & set(pr["ids"]):
+                        continue            # overlapt met een voorstel dat al is overgenomen: volgende keer opnieuw
+                    for x in a["exceptions"]:
+                        if x["id"] == pr["keep"]:
+                            x.update({k: pr["new"][k] for k in ("proto", "ports", "note", "retour")})
+                    drop = set(pr["ids"]) - {pr["keep"]}
+                    a["exceptions"] = [x for x in a["exceptions"] if x["id"] not in drop]
+                    gone |= set(pr["ids"])
+                    done += 1
+                _save_acl(a)
+                flash(f"{done} verbetering(en) overgenomen. Nog niet toegepast: controleer en klik op Toepassen.", "ok")
             elif act == "retour_ex":
                 xid = int(request.form["id"])
                 for x in a["exceptions"]:
@@ -1240,11 +1368,12 @@ def acl_page():
                      "vlan": d.get("network") or "", "random": is_random_mac(mac)})
     devs.sort(key=lambda r: (r["vlan"], r["name"].lower()))
     me = _client_net(request.remote_addr or "", nets_)
+    opt = acl_optimize(a["exceptions"], inv, act) if request.args.get("opt") else None
     pending = sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
         a["exceptions"] != (a["versions"][0]["exceptions"] if a["versions"] else []) or \
         a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False)
     return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
-                           devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO,
+                           devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)
 
 

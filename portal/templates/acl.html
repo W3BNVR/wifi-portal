@@ -11,6 +11,20 @@
   .rule { font-size:13px; padding:4px 0; border-top:1px solid var(--line) }
   .rule:first-child { border-top:0 }
   .pol0 { color:var(--err) } .pol1 { color:var(--ok) }
+  .optbox { border:1.5px solid color-mix(in srgb,var(--acc) 45%,var(--line)); background:color-mix(in srgb,var(--acc) 6%,var(--card));
+            border-radius:12px; padding:12px 16px; margin:8px 0 12px }
+  .optbox h3 { margin:0 0 8px }
+  .optrow { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-top:1px solid var(--line) }
+  .optrow:first-of-type { border-top:0 }
+  .optrow .old { text-decoration:line-through; color:var(--mute) } .optrow .new { color:var(--ok); font-weight:600 }
+  .warnlist { margin:4px 0; padding-left:20px; color:var(--warn) }
+  .btnlink { display:inline-block; padding:6px 12px; border:1px solid var(--line); border-radius:10px; cursor:pointer; text-decoration:none;
+             color:var(--ink); background:var(--card); font:inherit; white-space:nowrap }
+  .btnlink:hover { background:var(--hover) }
+  .editform { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:end; padding:10px 12px; margin-top:4px; border-radius:10px;
+              background:var(--hover) }
+  .editform[hidden] { display:none }
+  .editform label { display:grid; gap:3px; font-size:13px } .editform .wide { flex:1; min-width:220px }
 </style>
 
 <section class="card">
@@ -48,7 +62,32 @@
 </section>
 
 <section class="card">
-  <h2>Uitzonderingen per apparaat <span class="muted">· {{ a.exceptions|length }}</span></h2>
+  <div class="inline" style="justify-content:space-between">
+    <h2>Uitzonderingen per apparaat <span class="muted">· {{ a.exceptions|length }}</span></h2>
+    {% if a.exceptions|length > 1 and opt is none %}<a class="ghost btnlink" href="{{ url_for('acl_page', opt=1) }}#opt">Regels optimaliseren</a>{% endif %}
+  </div>
+  {% if opt is not none %}{% set props, warns = opt %}
+  <div class="optbox" id="opt">
+    <h3>Verbetervoorstel</h3>
+    {% if not props and not warns %}<p>Niets te verbeteren: geen dubbele of samen te voegen regels.</p>{% endif %}
+    {% if props %}
+    <form method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="opt_apply">
+      {% for pr in props %}
+      <label class="optrow"><input type="checkbox" name="p" value="{{ loop.index0 }}" checked>
+        <span><b>{{ 'Samenvoegen' if pr.kind == 'samen' else 'Overbodige regel weg' }}</b> <span class="muted">· {{ pr.why }}</span><br>
+          {% for x in pr.before %}<span class="old">{{ ex_label(x, inv) }}{% if x.note %} <span class="muted">· {{ x.note }}</span>{% endif %}</span><br>{% endfor %}
+          <span class="new">→ {{ ex_label(pr.new, inv) }}{% if pr.new.note %} <span class="muted">· {{ pr.new.note }}</span>{% endif %}</span></span></label>
+      {% endfor %}
+      <div class="inline" style="margin-top:8px"><button>Geselecteerde voorstellen overnemen</button>
+        <a href="{{ url_for('acl_page') }}">Annuleren</a>
+        <span class="muted">Er verandert pas iets op de gateway als je daarna op Toepassen klikt.</span></div>
+    </form>
+    {% endif %}
+    {% if warns %}<p><b>Let op</b></p><ul class="warnlist">{% for w in warns %}<li>{{ w }}</li>{% endfor %}</ul>
+      <p class="muted">Een regel met een oud IP werkt niet meer voor dat apparaat. Verwijder de regel en maak hem opnieuw aan; de portal zet dan het huidige IP vast.</p>{% endif %}
+  </div>
+  {% endif %}
   {% for x in a.exceptions %}
   <div class="row"><div class="inline">
     <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
@@ -56,13 +95,23 @@
       {% if x.retour %}<span class="tag ok" title="Het doel mag ook terug naar de bron, ook nieuwe verbindingen (bv. een videostroom)">retourverkeer</span>{% endif %}</span>
     <form method="post" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retour_ex"><input type="hidden" name="id" value="{{ x.id }}">
-      <button class="ghost" title="Retourverkeer van het doel naar de bron aan- of uitzetten">{{ 'Retour uit' if x.retour else 'Retour aan' }}</button>
+      <button class="btnlink" title="Retourverkeer van het doel naar de bron aan- of uitzetten">{{ 'Retour uit' if x.retour else 'Retour aan' }}</button>
     </form>
+    <button type="button" class="btnlink" onclick="document.getElementById('ed{{ x.id }}').toggleAttribute('hidden')">Bewerken</button>
     <form method="post" class="inline" onsubmit="return confirm('Uitzondering verwijderen?')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="del_ex"><input type="hidden" name="id" value="{{ x.id }}">
       <button class="ghost">Verwijderen</button>
     </form>
-  </div></div>
+  </div>
+  <form method="post" class="editform" id="ed{{ x.id }}" hidden>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit_ex"><input type="hidden" name="id" value="{{ x.id }}">
+    <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if (x.proto or 'all') == k }}>{{ v[1] }}</option>{% endfor %}</select></label>
+    <label>Poort(en) <input type="text" name="ports" value="{{ x.ports or '' }}" placeholder="leeg = alle"></label>
+    <label class="wide">Opmerking <input type="text" name="note" value="{{ x.note or '' }}" maxlength="200"></label>
+    <label class="chk"><span>&nbsp;</span><span><input type="checkbox" name="retour" value="1" {{ 'checked' if x.retour }}> Retourverkeer</span></label>
+    <button>Opslaan</button>
+  </form>
+  </div>
   {% endfor %}
   <details style="margin-top:8px" {{ 'open' if not a.exceptions }}><summary><strong>Uitzondering toevoegen</strong></summary>
   <form method="post" style="display:grid;gap:8px;margin-top:8px">
