@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Weekrapport{% endblock %}
+{% block topmeta %}afgelopen 7 dagen · sinds {{ (since * 1000)|ago }}{% endblock %}
+{% block body %}
+<style>
+  .hk { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:16px }
+  .hk .card { margin:0 } .hk .v { font-size:28px; font-weight:700; margin-top:4px } .hk .s { color:var(--mute); font-size:13px }
+  @media print { .sb, .tb, .noprint { display:none !important } body.app { display:block } }
+</style>
+<div class="hk">
+  <section class="card"><div class="s">Nieuwe apparaten</div><div class="v">{{ new|length }}</div></section>
+  <section class="card"><div class="s">Offline-meldingen (waakhond)</div><div class="v">{{ (by.get('offline') or [])|length }}</div></section>
+  <section class="card"><div class="s">Internet beschikbaar</div><div class="v">{{ q.up if q.up is not none else '—' }}{{ '%' if q.up is not none }}</div>
+    <div class="s">{{ q.n }} metingen</div></section>
+  <section class="card"><div class="s">Gem. snelheid</div><div class="v">{{ q.mbps if q.mbps is not none else '—' }} <small>Mbit/s</small></div>
+    <div class="s">verbinding {{ q.tcp or '—' }} ms · DNS {{ q.dns or '—' }} ms</div></section>
+  <section class="card"><div class="s">ACL-wijzigingen</div><div class="v">{{ (by.get('acl') or [])|length }}</div></section>
+</div>
+
+<div class="g2">
+<section class="card">
+  <h2>{{ ic.i('user-plus', 22) }}Nieuwe apparaten</h2>
+  {% for d in new %}<div class="row"><div class="inline"><span style="flex:1"><a href="{{ url_for('client', mac=d.mac) }}"><strong>{{ d.name or d.hostname or d.mac }}</strong></a>
+    <span class="muted">{{ d.ip or '' }} · {{ d.network or '' }}</span></span><span class="muted">{{ (d.first_seen * 1000)|ago }}</span></div></div>
+  {% else %}<p class="muted">Geen nieuwe apparaten deze week.</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{{ ic.i('alert-circle', 22) }}Uitval</h2>
+  {% for e in (by.get('offline') or []) + outages %}<div class="row"><div class="inline"><span style="flex:1">{{ e.detail }}</span>
+    <span class="muted">{{ (e.ts * 1000)|ago }}</span></div></div>
+  {% else %}<p class="muted">Geen uitval van kritieke apparaten, internet of andere sites.</p>{% endfor %}
+</section>
+</div>
+
+<div class="g2">
+<section class="card">
+  <h2>{{ ic.i('signal', 22) }}Zwak signaal</h2>
+  {% for w in weak %}<div class="row"><div class="inline"><span style="flex:1"><a href="{{ url_for('client', mac=w.mac) }}"><strong>{{ w.name }}</strong></a>
+    <span class="muted">{{ w.ap }}</span></span><span class="muted">{{ w.rssi }} dBm{{ ' · structureel' if w.structural }}</span></div></div>
+  {% else %}<p class="muted">Alle draadloze apparaten hebben een goed signaal.</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{{ ic.i('layers', 22) }}ACL-wijzigingen</h2>
+  {% for e in by.get('acl') or [] %}<div class="row"><div class="inline"><span style="flex:1">{{ e.detail }}</span><span class="muted">{{ (e.ts * 1000)|ago }}</span></div></div>
+  {% else %}<p class="muted">Geen wijzigingen aan de firewall.</p>{% endfor %}
+</section>
+</div>
+
+<section class="card">
+  <h2>{{ ic.i('download', 22) }}Firmware</h2>
+  {% set need = fw|selectattr('need')|list %}
+  {% if need %}{% for f in need %}<div class="row">{{ f.name }} <span class="muted">· {{ f.model }} · nu {{ f.version }}</span> <span class="tag warn">update beschikbaar</span></div>{% endfor %}
+  {% elif fw %}<p class="muted">Alle {{ fw|length }} apparaten hebben de nieuwste firmware.</p>
+  {% else %}<p class="muted">Nog geen firmwaregegevens.</p>{% endif %}
+</section>
+<p class="noprint"><button onclick="window.print()" class="ghost2">Afdrukken of opslaan als PDF</button></p>
+{% endblock %}

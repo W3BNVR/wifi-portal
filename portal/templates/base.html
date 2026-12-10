@@ -128,6 +128,8 @@
   button { background:var(--acc); color:var(--onacc); border:0; cursor:pointer; font-weight:500 }
   button:hover { filter:brightness(1.08) }
   button.ghost { background:transparent; color:var(--err); border:1px solid var(--line) }
+  .ghost2 { display:inline-flex; gap:6px; align-items:center; background:var(--card); color:var(--ink); border:1px solid var(--line) }
+  .ghost2:hover { border-color:var(--acc); color:var(--acc); filter:none }
   .flash { padding:11px 14px; border-radius:10px; margin-bottom:12px; border:1px solid var(--line); background:var(--card) }
   .flash.ok { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 35%,var(--line)) }
   .flash.err { color:var(--err); border-color:color-mix(in srgb,var(--err) 35%,var(--line)) }
@@ -178,12 +180,14 @@
   <a class="brand" href="{{ url_for('dashboard') }}">{{ ic.i('home-wifi', 40) }}<span><b>Thuisnetwerk</b><small>Netwerk &amp; WiFi Portal</small></span></a>
   <div class="sg">Overzicht</div>
   <a class="nl {{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}">{{ ic.i('grid') }}Dashboard</a>
+  <a class="nl {{ 'on' if ep == 'report_page' }}" href="{{ url_for('report_page') }}">{{ ic.i('list') }}Weekrapport</a>
   <div class="sg">Beheer</div>
   <a class="nl {{ 'on' if ep in ('all_clients','client') }}" href="{{ url_for('all_clients') }}">{{ ic.i('laptop') }}Beheerde apparaten</a>
   <a class="nl {{ 'on' if ep in ('index','key','shared') }}" href="{{ url_for('index') }}">{{ ic.i('qr') }}WiFi-sleutels &amp; QR-codes</a>
   <a class="nl {{ 'on' if ep == 'logbook' }}" href="{{ url_for('logbook') }}">{{ ic.i('log') }}Gebeurtenislog</a>
   <div class="sg">Netwerk</div>
   <a class="nl {{ 'on' if ep == 'acl_page' }}" href="{{ url_for('acl_page') }}">{{ ic.i('layers') }}VLAN's &amp; ACL</a>
+  <a class="nl {{ 'on' if ep == 'health_page' }}" href="{{ url_for('health_page') }}">{{ ic.i('activity') }}Netwerkgezondheid</a>
   <a class="nl {{ 'on' if ep == 'maintenance' }}" data-nohash="backup" href="{{ url_for('maintenance') }}">{{ ic.i('wrench') }}Onderhoud</a>
   <a class="nl" data-hash="backup" data-ep="{{ ep }}" href="{{ url_for('maintenance') }}#backup">{{ ic.i('database') }}Back-ups</a>
   <div class="sg">NetMap</div>

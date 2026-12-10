@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Netwerkgezondheid{% endblock %}
+{% block topmeta %}{% if state.last %}gemeten {{ (state.last * 1000)|ago }} · elke 5 minuten{% else %}eerste meting volgt binnen 5 minuten{% endif %}{% endblock %}
+{% block body %}
+<style>
+  .hk { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:16px }
+  .hk .card { margin:0 } .hk .v { font-size:28px; font-weight:700; margin-top:4px } .hk .s { color:var(--mute); font-size:13px }
+  .st { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:99px; font-size:13px; font-weight:600 }
+  .st.up { color:var(--ok); background:color-mix(in srgb,var(--ok) 13%,var(--card)) }
+  .st.down { color:var(--err); background:color-mix(in srgb,var(--err) 12%,var(--card)) }
+  .st.unk { color:var(--mute); background:var(--hover) }
+  .tbl { width:100%; border-collapse:collapse; font-size:14px } .tbl th, .tbl td { text-align:left; padding:8px 10px 8px 0; border-top:1px solid var(--line) }
+  .tbl th { font-weight:500; color:var(--mute); border-top:0 }
+  #hchart { width:100%; height:220px; display:block }
+  .lg { display:flex; gap:16px; font-size:13px; color:var(--mute); margin-top:6px } .lg i { display:inline-block; width:12px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle }
+  .nf { display:grid; gap:10px } .nf .ks { display:flex; flex-wrap:wrap; gap:8px 18px }
+</style>
+
+<div class="hk">
+  <section class="card"><div class="s">Internet beschikbaar (7 d)</div><div class="v">{{ summ.up if summ.up is not none else '—' }}{{ '%' if summ.up is not none }}</div></section>
+  <section class="card"><div class="s">Verbindingstijd (24 u)</div><div class="v">{{ summ.tcp if summ.tcp is not none else '—' }} <small>ms</small></div><div class="s">naar 1.1.1.1</div></section>
+  <section class="card"><div class="s">DNS (24 u)</div><div class="v">{{ summ.dns if summ.dns is not none else '—' }} <small>ms</small></div><div class="s">via de gateway</div></section>
+  <section class="card"><div class="s">Laatste snelheidsmeting</div><div class="v">{{ summ.mbps if summ.mbps is not none else '—' }} <small>Mbit/s</small></div>
+    <div class="s">{% if summ.mbps_ts %}{{ (summ.mbps_ts * 1000)|ago }} · {% endif %}elke 3 uur, 10 MB</div></section>
+</div>
+
+<section class="card">
+  <div class="ch"><h2>{{ ic.i('activity', 22) }}Internetkwaliteit <span class="muted">· 7 dagen, uurgemiddelde</span></h2>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="measure"><button class="ghost2">Nu meten</button></form></div>
+  <svg id="hchart" viewBox="0 0 1000 220" preserveAspectRatio="none"></svg>
+  <div class="lg"><span><i style="background:var(--acc)"></i>verbindingstijd</span><span><i style="background:var(--ok)"></i>DNS</span>
+    <span><i style="background:var(--warn)"></i>webpagina (HTTP)</span><span><i style="background:var(--err)"></i>uitval</span><span id="hmax" style="margin-left:auto"></span></div>
+</section>
+
+<div class="g2">
+<section class="card">
+  <h2>{{ ic.i('router', 22) }}Internetlijn (WAN)</h2>
+  {% for w in state.wan or [] %}
+  <div class="row"><div class="inline"><span style="flex:1"><strong>{{ w.name }}</strong>
+    <span class="muted">{{ w.ip }}{{ ' · ' ~ w.isp if w.isp }}{{ ' · ' ~ w.speed if w.speed }}{{ ' · ' ~ w.error if w.error }}</span></span>
+    <span class="st {{ 'up' if w.up else ('down' if w.up is sameas false else 'unk') }}">{{ 'online' if w.up else ('offline' if w.up is sameas false else 'onbekend') }}</span></div></div>
+  {% else %}<p class="muted">Nog geen gegevens; de eerste meting volgt binnen 5 minuten.</p>{% endfor %}
+</section>
+<section class="card">
+  <h2>{{ ic.i('link', 22) }}Andere sites <span class="muted">· SD-WAN</span></h2>
+  {% for s in sites %}{% set up = state.sites.get(s.name) %}
+  <div class="row"><div class="inline"><span style="flex:1"><strong>{{ s.name }}</strong> <span class="muted mac">{{ s.ip }}</span></span>
+    <span class="st {{ 'up' if up else ('down' if up is sameas false else 'unk') }}">{{ 'bereikbaar' if up else ('niet bereikbaar' if up is sameas false else 'nog niet gemeten') }}</span></div></div>
+  {% else %}<p class="muted">Geen sites gevonden. Vul ze hieronder in bij Meldingen.</p>{% endfor %}
+  <p class="muted">Gemeten door de gateway van elke site te benaderen vanaf deze NAS.</p>
+</section>
+</div>
+
+<section class="card">
+  <h2>{{ ic.i('download', 22) }}Firmware <span class="muted">· {{ state.firmware|selectattr('need')|list|length }} update(s) beschikbaar</span></h2>
+  {% if state.firmware %}
+  <table class="tbl"><tr><th>Apparaat</th><th>Model</th><th>Type</th><th>Versie</th><th></th></tr>
+  {% for f in state.firmware|sort(attribute='need', reverse=true) %}
+  <tr><td>{{ f.name }}</td><td>{{ f.model }}</td><td>{{ f.type }}</td><td class="mac">{{ f.version }}</td>
+    <td>{% if f.need %}<span class="st down">update beschikbaar</span>{% else %}<span class="st up">actueel</span>{% endif %}</td></tr>
+  {% endfor %}</table>
+  <p class="muted">Updaten doe je in Omada (Apparaten → bijwerken); de portal start zelf geen updates.</p>
+  {% else %}<p class="muted">Nog geen gegevens; wordt elke 6 uur opgehaald.</p>{% endif %}
+</section>
+
+<section class="card" id="meldingen">
+  <h2>{{ ic.i('alert', 22) }}Meldingen via Homey</h2>
+  <form method="post" class="nf">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="notify">
+    <div class="ks">{% for k, v in kinds.items() %}<label><input type="checkbox" name="k_{{ k }}" value="1" {{ 'checked' if k in on }}> {{ v }}</label>{% endfor %}</div>
+    <div class="inline">
+      <label style="flex:1">Homey-adres <input type="text" name="homey_url" value="{{ homey_url }}" placeholder="http://10.0.50.2"></label>
+      <label style="flex:1">API-sleutel <input type="password" name="homey_token" autocomplete="new-password"
+        placeholder="{{ ('•••••••• ' ~ ('(eigen sleutel)' if homey_own else '(van de NetMap-koppeling)')) if homey_set else 'niet ingesteld' }}"></label>
+    </div>
+    <label>Sites voor de SD-WAN-controle <span class="muted">(leeg = automatisch uit de Omada-groepen “SDWAN - Controller …”; anders per regel <code>naam = ip</code>)</span>
+      <textarea name="sites" rows="3" placeholder="Casa = 10.10.0.1">{{ sites_conf }}</textarea></label>
+    <div class="inline"><button>Opslaan</button>
+      <button type="submit" form="ntest" class="ghost2">Testmelding sturen</button></div>
+    <p class="muted">De melding komt in de Homey-tijdlijn en als pushbericht op je telefoon (als dat in de Homey-app aan staat).
+      De API-sleutel heeft het recht <strong>Meldingen</strong> nodig: maak hem in Homey onder Instellingen → API-sleutels.</p>
+  </form>
+  <form method="post" id="ntest"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="test"></form>
+</section>
+
+<script>
+(() => {
+  const rows = {{ data|safe }};
+  const svg = document.getElementById('hchart'); if (!rows.length) { svg.outerHTML = '<p class="muted">Nog geen metingen.</p>'; return; }
+  const H = 3600, t0 = Math.floor(Date.now() / 1000) - 7 * 86400, bk = {};
+  for (const [ts, tcp, dns, http] of rows) { const b = bk[Math.floor(ts / H)] ||= { tcp: [], dns: [], http: [], fail: 0 };
+    if (tcp != null) b.tcp.push(tcp); if (dns != null) b.dns.push(dns); if (http != null) b.http.push(http); if (tcp == null || http == null) b.fail++; }
+  const keys = Object.keys(bk).map(Number).sort((a, b) => a - b), avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+  const pts = keys.map(k => ({ x: (k * H - t0) / (7 * 86400) * 1000, tcp: avg(bk[k].tcp), dns: avg(bk[k].dns), http: avg(bk[k].http), fail: bk[k].fail }));
+  const mx = Math.max(50, ...pts.map(p => Math.max(p.tcp || 0, p.dns || 0, p.http || 0))) * 1.1, y = v => 210 - v / mx * 200;
+  const line = (k, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts.filter(p => p[k] != null).map(p => p.x.toFixed(1) + ',' + y(p[k]).toFixed(1)).join(' ')}"/>`;
+  const css = getComputedStyle(document.body), c = n => css.getPropertyValue(n).trim();
+  let g = ''; for (let i = 1; i < 7; i++) g += `<line x1="${i * 1000 / 7}" x2="${i * 1000 / 7}" y1="0" y2="220" stroke="${c('--line')}" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
+  const fails = pts.filter(p => p.fail).map(p => `<rect x="${p.x - 2}" y="0" width="5" height="220" fill="${c('--err')}" opacity=".25"/>`).join('');
+  svg.innerHTML = g + fails + line('http', c('--warn')) + line('dns', c('--ok')) + line('tcp', c('--acc'));
+  document.getElementById('hmax').textContent = 'schaal tot ' + Math.round(mx) + ' ms';
+})();
+</script>
+{% endblock %}
