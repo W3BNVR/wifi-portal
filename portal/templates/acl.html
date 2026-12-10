@@ -164,8 +164,13 @@
   <details style="margin-top:8px" {{ 'open' if not a.exceptions }}><summary><strong>Uitzondering toevoegen</strong></summary>
   <form method="post" style="display:grid;gap:8px;margin-top:8px">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_ex">
-    <label>Van apparaat<br>
-      <select name="src" required style="width:100%">
+    <div class="inline">
+      <label><input type="radio" name="src_kind" value="device" checked onchange="sk(this)"> van één apparaat</label>
+      <label><input type="radio" name="src_kind" value="vlan" onchange="sk(this)"> van een heel VLAN</label>
+    </div>
+    <select name="src_vlan" id="sv" style="display:none">{% for n in nets %}<option value="{{ n.vlan }}">{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
+    <label id="sdl">
+      <select name="src" id="sd" required style="width:100%">
         {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
           {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}{{ '' if d.online else ' · offline' }}</option>{% endfor %}
         </optgroup>{% endfor %}
@@ -312,6 +317,8 @@
 </section>
 
 <script>
+function sk(r){ const v=r.value==='vlan', s=document.getElementById('sd'); document.getElementById('sv').style.display=v?'':'none';
+  document.getElementById('sdl').style.display=v?'none':''; s.required=!v; }
 function dk(r){ const v=r.value==='vlan'; document.getElementById('dv').style.display=v?'':'none'; document.getElementById('dd').style.display=v?'none':''; }
 {% if confirm_left > 0 %}
 setTimeout(()=>fetch('{{ url_for('acl_confirm') }}', {method:'POST', body:new URLSearchParams({csrf:'{{ csrf }}'})})
