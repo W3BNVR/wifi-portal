@@ -260,7 +260,7 @@
 <section class="card">
   <h2>Eigen regels <span class="muted">· beheerd in de portal</span></h2>
   <p class="muted">Overgenomen of eigen regels tussen je VLAN's of naar internet. Ze staan vóór de VLAN-regels en blijven ook staan als de VLAN-ACL uit staat.</p>
-  {% for c in custom if c.kind in ('lan', 'wan') %}
+  {% for c in custom if c.kind in ('lan', 'wan', 'inet') %}
   <div class="row"><div class="inline">
     <span style="flex:1"><span class="pol{{ c.raw.policy }}">{{ 'toestaan' if c.raw.policy else 'blokkeren' }}</span> ·
       <strong>{{ c.name }}</strong> <span class="muted">· {{ c.label }}</span>
@@ -301,7 +301,7 @@
   {% for r in user_rules %}
   <div class="row"><div class="inline">
     <span style="flex:1"><span class="pol{{ r.policy }}">{{ 'toestaan' if r.policy else 'blokkeren' }}</span> ·
-      <strong>{{ r.description }}</strong> <span class="muted">· {{ r.label }} · {{ {'site': 'van andere site', 'wan': 'naar internet', 'lan': 'tussen VLAN\'s'}[r.kind] }}</span>
+      <strong>{{ r.description }}</strong> <span class="muted">· {{ r.label }} · {{ {'site': 'van andere site', 'wan': 'naar internet', 'inet': 'van internet', 'lan': 'tussen VLAN\'s'}[r.kind] }}</span>
       {% if not r.status %}<span class="tag">uit</span>{% endif %}</span>
     {% if r.id in adopted_ids %}<span class="tag warn">wordt overgenomen bij Toepassen</span>
     {% else %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="adopt"><input type="hidden" name="rid" value="{{ r.id }}">

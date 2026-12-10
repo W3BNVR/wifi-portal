@@ -18,7 +18,7 @@ PROTO_NAMES = {256: "alles", 6: "TCP", 17: "UDP", 1: "ICMP"}
 def kind_of(raw):
     d = raw.get("direction") or {}
     if d.get("wanInIds") or d.get("vpnInIds"):
-        return "site"
+        return "inet" if raw.get("sourceType") in (8, 9) else "site"   # land/landengroep = van internet
     if d.get("lanToWan"):
         return "wan"
     return "lan"
