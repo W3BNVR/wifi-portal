@@ -937,7 +937,7 @@ def _ex_label(x, inv=None):
         dst = x.get("dst_name") or (inv.get(x["dst"]) or {}).get("name") or x["dst"]
     p = PROTO.get(x.get("proto") or "all", PROTO["all"])[1]
     ports = f" poort {x['ports']}" if x.get("ports") else ""
-    return f"{src} → {dst} ({p}{ports})"
+    return f"{src} {'⇄' if x.get('retour') else '→'} {dst} ({p}{ports})"
 
 
 def desired_rules(a, nets_):
@@ -977,6 +977,15 @@ def desired_rules(a, nets_):
         rules.append({"desc": f"{PREFIX}[{i:02d}] uitz. {_ex_label(x)}"[:512], "policy": 1, "protocols": proto,
                       "src": ("grp", src), "stype": 1, "dst": dst if dtype == 0 else ("grp", dst), "dtype": dtype,
                       "state": "auto"})
+        if x.get("retour"):
+            # retourverkeer: alles van het doel terug naar de bron toestaan, ook verbindingen die het doel zelf
+            # opent (bv. de videostroom van een camera over UDP/RTP); poorten aan die kant zijn willekeurig
+            if x["dst_kind"] == "vlan":
+                rsrc, rstype = ("net", by_vlan[int(x["dst"])]["id"]), 0
+            else:
+                rsrc, rstype = ("grp", ip_group(x["dst_ip"])), 1
+            rules.append({"desc": f"{PREFIX}[{i:02d}] retour {_ex_label(x)}"[:512], "policy": 1, "protocols": [256],
+                          "src": rsrc, "stype": rstype, "dst": ("grp", src), "dtype": 1, "state": "auto"})
     for pair in sorted(a["allow"]):
         s, d = (int(v) for v in pair.split(">"))
         if s in by_vlan and d in by_vlan:
@@ -1151,7 +1160,8 @@ def acl_page():
                 notes.append(f"bron {src_ip} ({how})")
                 x = {"id": int(time.time() * 1000), "src": src, "src_ip": src_ip,
                      "src_name": (inv.get(src) or {}).get("name") or src, "dst_kind": kind, "proto": proto,
-                     "ports": ports, "note": request.form.get("note", "")[:200]}
+                     "ports": ports, "note": request.form.get("note", "")[:200],
+                     "retour": request.form.get("retour") == "1"}
                 if kind == "vlan":
                     v = int(request.form["dst_vlan"])
                     n = next(n for n in nets_ if n["vlan"] == v)
@@ -1166,6 +1176,13 @@ def acl_page():
                 a["exceptions"].append(x)
                 _save_acl(a)
                 flash(f"Uitzondering toegevoegd: {_ex_label(x)} — {'; '.join(notes)}. Nog niet toegepast.", "ok")
+            elif act == "retour_ex":
+                xid = int(request.form["id"])
+                for x in a["exceptions"]:
+                    if x["id"] == xid:
+                        x["retour"] = not x.get("retour")
+                        flash(f"Retourverkeer {'aan' if x['retour'] else 'uit'}: {_ex_label(x)}. Nog niet toegepast.", "ok")
+                _save_acl(a)
             elif act == "del_ex":
                 xid = int(request.form["id"])
                 a["exceptions"] = [x for x in a["exceptions"] if x["id"] != xid]

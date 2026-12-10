@@ -52,7 +52,12 @@
   {% for x in a.exceptions %}
   <div class="row"><div class="inline">
     <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
-      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}</span>
+      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}
+      {% if x.retour %}<span class="tag ok" title="Het doel mag ook terug naar de bron, ook nieuwe verbindingen (bv. een videostroom)">retourverkeer</span>{% endif %}</span>
+    <form method="post" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retour_ex"><input type="hidden" name="id" value="{{ x.id }}">
+      <button class="ghost" title="Retourverkeer van het doel naar de bron aan- of uitzetten">{{ 'Retour uit' if x.retour else 'Retour aan' }}</button>
+    </form>
     <form method="post" class="inline" onsubmit="return confirm('Uitzondering verwijderen?')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="del_ex"><input type="hidden" name="id" value="{{ x.id }}">
       <button class="ghost">Verwijderen</button>
@@ -82,6 +87,10 @@
       <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}">{{ v[1] }}</option>{% endfor %}</select></label>
       <label>Poort(en) <input type="text" name="ports" placeholder="leeg = alle, of 443,1883,8000-8010" style="width:220px"></label>
     </div>
+    <label><input type="checkbox" name="retour" value="1"> <strong>Retourverkeer toestaan</strong>
+      <span class="muted">— het doel mag ook zelf verbindingen terug naar de bron openen, op alle poorten. Nodig voor
+      camerabeelden (RTSP/RTP over UDP), ONVIF-meldingen en apps die terugbellen. Antwoorden op een gewone verbinding
+      komen ook zonder dit vinkje al terug.</span></label>
     <input type="text" name="note" placeholder="Opmerking (optioneel), bv. Homey bedient de lampen" maxlength="200">
     <div><button>Toevoegen</button></div>
     <p class="muted">De gateway werkt met IP-adressen: de portal zet het IP van de gekozen apparaten daarom automatisch vast.
