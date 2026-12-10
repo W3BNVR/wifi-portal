@@ -36,6 +36,10 @@
   .editform[hidden] { display:none }
   .editform label { display:grid; gap:3px; font-size:13px } .editform .wide { flex:1; min-width:220px }
   table.mx td.wan, table.mx th.wan { background:color-mix(in srgb,var(--acc) 6%,var(--card)); border-left:2px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
+  .tres { margin-top:10px; padding:10px 14px; border-radius:10px; border:1px solid var(--line); background:var(--hover) }
+  .tres.ok { border-color:color-mix(in srgb,var(--ok) 45%,var(--line)); background:color-mix(in srgb,var(--ok) 9%,var(--card)) }
+  .tres.bad { border-color:color-mix(in srgb,var(--err) 45%,var(--line)); background:color-mix(in srgb,var(--err) 8%,var(--card)) }
+  .rf .pick { display:grid; gap:4px; min-width:260px; flex:1 } .rf .msel { min-height:110px } .rf .tsel { width:100% }
 </style>
 
 <section class="card">
@@ -52,6 +56,30 @@
     haal het vinkje in de kolom <strong>Internet</strong> weg om een heel VLAN van internet af te sluiten (andere sites via
     SD-WAN blijven bereikbaar).</p>
   {% if me %}<p class="muted">Je zit zelf nu in <strong>{{ me.name }}</strong>.</p>{% endif %}
+</section>
+
+<section class="card" id="test">
+  <h2>Verbindingstest <span class="muted">· mag A een verbinding starten naar B?</span></h2>
+  <form method="get" action="{{ url_for('acl_page') }}#test" class="editform" style="background:none;padding:0">
+    <label>Van (A) <select name="t_src" required>{% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
+      {% for d in g.list %}<option value="{{ d.mac }}" {{ 'selected' if request.args.get('t_src') == d.mac }}>{{ d.name }} — {{ d.ip }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <label>Naar (B) <select name="t_dst" required><option value="internet" {{ 'selected' if request.args.get('t_dst') == 'internet' }}>🌐 Internet</option>
+      {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
+      {% for d in g.list %}<option value="{{ d.mac }}" {{ 'selected' if request.args.get('t_dst') == d.mac }}>{{ d.name }} — {{ d.ip }}</option>{% endfor %}</optgroup>{% endfor %}</select></label>
+    <label>Protocol <select name="t_proto">{% for k, v in [('tcp','TCP'),('udp','UDP'),('icmp','ICMP / ping')] %}<option value="{{ k }}" {{ 'selected' if request.args.get('t_proto') == k }}>{{ v }}</option>{% endfor %}</select></label>
+    <label>Poort <input type="number" name="t_port" min="1" max="65535" value="{{ request.args.get('t_port', '') }}" placeholder="bv. 443" style="width:110px"></label>
+    <button>Testen</button>
+  </form>
+  {% if test %}
+  <div class="tres {{ 'ok' if test.res in ('toegestaan', 'zelfde VLAN') else ('bad' if test.res == 'geblokkeerd' else '') }}">
+    <b>{{ test.src }} → {{ test.dst if request.args.get('t_dst') != 'internet' else 'internet' }}: {{ test.res }}</b>
+    {% if test.rule %}<br>door regel <strong>{{ test.rule.description }}</strong>{% endif %}
+    {% for n in test.notes %}<br><span class="muted">{{ n }}</span>{% endfor %}
+    {% if test.back %}<br><span class="muted">Andersom (B start zelf naar A): {{ test.back }}{% if test.brule %} door “{{ test.brule.description }}”{% endif %}.
+      Antwoorden op een verbinding die A start, komen altijd terug.</span>{% endif %}
+    {% if test.pending %}<br><span class="muted">Let op: er zijn wijzigingen die nog niet zijn toegepast; de test kijkt naar wat nu op de gateway staat.</span>{% endif %}
+  </div>
+  {% endif %}
 </section>
 
 <section class="card">
@@ -87,15 +115,17 @@
   {% if opt is not none %}{% set props, warns = opt %}
   <div class="optbox" id="opt">
     <h3>Verbetervoorstel</h3>
-    {% if not props and not warns %}<p>Niets te verbeteren: geen dubbele of samen te voegen regels.</p>{% endif %}
+    {% if not props and not warns %}<p>Niets te verbeteren: geen dubbele, samen te voegen of verouderde regels.</p>{% endif %}
     {% if props %}
     <form method="post">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="opt_apply">
       {% for pr in props %}
       <label class="optrow"><input type="checkbox" name="p" value="{{ loop.index0 }}" checked>
-        <span><b>{{ 'Samenvoegen' if pr.kind == 'samen' else 'Overbodige regel weg' }}</b> <span class="muted">· {{ pr.why }}</span><br>
+        <span><b>{{ {'samen': 'Samenvoegen', 'weg': 'Overbodige regel weg', 'ip': 'IP bijwerken', 'zelfde': 'Regel niet meer nodig'}[pr.kind] }}</b> <span class="muted">· {{ pr.why }}</span><br>
           {% for x in pr.before %}<span class="old">{{ ex_label(x, inv) }}{% if x.note %} <span class="muted">· {{ x.note }}</span>{% endif %}</span><br>{% endfor %}
-          <span class="new">→ {{ ex_label(pr.new, inv) }}{% if pr.new.note %} <span class="muted">· {{ pr.new.note }}</span>{% endif %}</span></span></label>
+          {% if pr.kind == 'zelfde' %}<span class="new">→ verwijderen</span>
+          {% elif pr.kind == 'ip' %}<span class="new">→ {{ ex_label(pr.new, inv) }} <span class="muted mac">{{ pr.new.src_ip }}{{ ' → ' ~ pr.new.dst_ip if pr.new.dst_ip }}</span></span>
+          {% else %}<span class="new">→ {{ ex_label(pr.new, inv) }}{% if pr.new.note %} <span class="muted">· {{ pr.new.note }}</span>{% endif %}</span>{% endif %}</span></label>
       {% endfor %}
       <div class="inline" style="margin-top:8px"><button>Geselecteerde voorstellen overnemen</button>
         <a href="{{ url_for('acl_page') }}">Annuleren</a>
@@ -205,10 +235,79 @@
 </section>
 {% endif %}
 
+{% macro sel(prefix, typ, cur) %}
+  <select name="{{ prefix }}_type" class="tsel">{% for k, v in types.items() if k in (0, 1, 2, 11, 12, 13) %}<option value="{{ k }}" {{ 'selected' if typ == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="{{ prefix }}" multiple size="5" class="msel">
+    <optgroup label="Netwerken">{% for o in choices if o.t == 'net' %}<option value="{{ o.id }}" {{ 'selected' if o.id in (cur or []) }}>{{ o.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="Groepen">{% for o in choices if o.t == 'grp' %}<option value="{{ o.id }}" {{ 'selected' if o.id in (cur or []) }}>{{ o.name }}</option>{% endfor %}</optgroup>
+  </select>
+{% endmacro %}
+{% macro rule_form(action, c) %}{% set r = c.raw if c else {} %}
+  <form method="post" class="editform rf" id="{{ 'ce' ~ c.id if c else 'snew' }}" {{ 'hidden' if c }}>
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="{{ action }}">{% if c %}<input type="hidden" name="id" value="{{ c.id }}">{% endif %}
+    <label class="wide">Naam <input type="text" name="name" value="{{ c.name if c else '' }}" maxlength="200" required></label>
+    <label>Actie <select name="policy"><option value="1" {{ 'selected' if r.get('policy', 1) == 1 }}>toestaan</option><option value="0" {{ 'selected' if r.get('policy', 1) == 0 }}>blokkeren</option></select></label>
+    <label>Protocol <select name="proto">{% set pr = r.get('protocols') or [256] %}{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if v[0] == pr }}>{{ v[1] }}</option>{% endfor %}</select></label>
+    <label>Status <select name="status"><option value="1" {{ 'selected' if r.get('status', True) }}>aan</option><option value="0" {{ 'selected' if not r.get('status', True) }}>uit</option></select></label>
+    <div class="pick"><b>Van</b>{{ sel('src', r.get('sourceType', 1), r.get('sourceIds')) }}</div>
+    <div class="pick"><b>Naar</b>{{ sel('dst', r.get('destinationType', 1), r.get('destinationIds')) }}</div>
+    <button>Opslaan</button>
+    <span class="muted" style="flex-basis:100%">Meerdere kiezen met Ctrl/⌘. Nieuwe groepen (bv. de adressen van een site) maak je in Omada onder Profielen → Groepen.</span>
+  </form>
+{% endmacro %}
+
 <section class="card">
-  <h2>Je eigen regels in Omada <span class="muted">· {{ user_rules|length }}, blijven ongemoeid</span></h2>
-  {% for r in user_rules %}<div class="rule"><span class="pol{{ r.policy }}">{{ 'toestaan' if r.policy else 'blokkeren' }}</span> ·
-    {{ r.description }} {% if not r.status %}<span class="tag">uit</span>{% endif %}</div>{% endfor %}
+  <h2>Eigen regels <span class="muted">· beheerd in de portal</span></h2>
+  <p class="muted">Overgenomen of eigen regels tussen je VLAN's of naar internet. Ze staan vóór de VLAN-regels en blijven ook staan als de VLAN-ACL uit staat.</p>
+  {% for c in custom if c.kind in ('lan', 'wan') %}
+  <div class="row"><div class="inline">
+    <span style="flex:1"><span class="pol{{ c.raw.policy }}">{{ 'toestaan' if c.raw.policy else 'blokkeren' }}</span> ·
+      <strong>{{ c.name }}</strong> <span class="muted">· {{ c.label }}</span>
+      {% if not c.raw.status %}<span class="tag">uit</span>{% endif %}
+      {% if c.orig_id %}<span class="tag warn">wordt overgenomen bij Toepassen</span>{% endif %}</span>
+    <button type="button" class="btnlink" onclick="document.getElementById('ce{{ c.id }}').toggleAttribute('hidden')">Bewerken</button>
+    <form method="post" class="inline" onsubmit="return confirm('Regel “{{ c.name }}” verwijderen? Hij verdwijnt bij Toepassen van de gateway.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="custom_del"><input type="hidden" name="id" value="{{ c.id }}">
+      <button class="ghost">Verwijderen</button></form>
+  </div>
+  {{ rule_form('custom_edit', c) }}
+  </div>
+  {% else %}<p class="muted">Nog geen eigen regels. Neem hieronder een Omada-regel over.</p>{% endfor %}
+</section>
+
+<section class="card">
+  <h2>Tussen de sites <span class="muted">· SD-WAN</span></h2>
+  <p class="muted">Verkeer dat via SD-WAN van een andere site (Casa, Pinas, v Embden) binnenkomt op deze gateway. Voor verkeer de andere kant op telt de ACL op die site.</p>
+  {% for c in custom if c.kind in ('site',) %}
+  <div class="row"><div class="inline">
+    <span style="flex:1"><span class="pol{{ c.raw.policy }}">{{ 'toestaan' if c.raw.policy else 'blokkeren' }}</span> ·
+      <strong>{{ c.name }}</strong> <span class="muted">· {{ c.label }}</span>
+      {% if not c.raw.status %}<span class="tag">uit</span>{% endif %}
+      {% if c.orig_id %}<span class="tag warn">wordt overgenomen bij Toepassen</span>{% endif %}</span>
+    <button type="button" class="btnlink" onclick="document.getElementById('ce{{ c.id }}').toggleAttribute('hidden')">Bewerken</button>
+    <form method="post" class="inline" onsubmit="return confirm('Regel “{{ c.name }}” verwijderen? Hij verdwijnt bij Toepassen van de gateway.')">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="custom_del"><input type="hidden" name="id" value="{{ c.id }}">
+      <button class="ghost">Verwijderen</button></form>
+  </div>
+  {{ rule_form('custom_edit', c) }}
+  </div>
+  {% else %}<p class="muted">Nog geen site-regels in de portal. Neem ze hieronder over uit Omada, of maak een nieuwe.</p>{% endfor %}
+  <details style="margin-top:8px"><summary><strong>Nieuwe site-regel</strong></summary>{{ rule_form('site_new', none) }}</details>
+</section>
+
+<section class="card">
+  <h2>Nog in Omada <span class="muted">· {{ user_rules|length }} regel(s), nu nog niet in de portal</span></h2>
+  {% for r in user_rules %}
+  <div class="row"><div class="inline">
+    <span style="flex:1"><span class="pol{{ r.policy }}">{{ 'toestaan' if r.policy else 'blokkeren' }}</span> ·
+      <strong>{{ r.description }}</strong> <span class="muted">· {{ r.label }} · {{ {'site': 'van andere site', 'wan': 'naar internet', 'lan': 'tussen VLAN\'s'}[r.kind] }}</span>
+      {% if not r.status %}<span class="tag">uit</span>{% endif %}</span>
+    {% if r.id in adopted_ids %}<span class="tag warn">wordt overgenomen bij Toepassen</span>
+    {% else %}<form method="post" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="adopt"><input type="hidden" name="rid" value="{{ r.id }}">
+      <button class="btnlink">Overnemen in portal</button></form>{% endif %}
+  </div></div>
+  {% else %}<p class="muted">Alle regels worden door de portal beheerd.</p>{% endfor %}
+  <p class="muted">Overnemen verandert niets aan de werking: bij Toepassen zet de portal dezelfde regel neer (als “portal: * naam”) en haalt pas daarna het origineel weg.</p>
 </section>
 
 <script>

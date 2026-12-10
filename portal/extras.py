@@ -911,6 +911,7 @@ def _load_acl():
     a.setdefault("allow", [])          # ["25>50", ...] = VLAN 25 mag verbindingen starten naar VLAN 50
     a.setdefault("exceptions", [])     # zie acl_add_exception
     a.setdefault("no_wan", [])         # [40, ...] = VLAN 40 mag niet naar internet
+    a.setdefault("custom", [])         # eigen / overgenomen Omada-regels (ook site-naar-site), zie acl2.py
     a.setdefault("versions", [])       # toegepaste versies (voor terugzetten)
     return a
 
@@ -988,7 +989,7 @@ def _covers(big, small):
     return all(any(blo <= lo and hi <= bhi for blo, bhi in rb) for lo, hi in _port_ranges(small["ports"]))
 
 
-def acl_optimize(exs, inv=None, live=None):
+def acl_optimize(exs, inv=None, live=None, nets_=None):
     """Verbetervoorstel voor de uitzonderingen: overbodige regels weg en regels tussen dezelfde apparaten met
     hetzelfde protocol samenvoegen tot één regel. Verandert niets; geeft voorstellen + waarschuwingen terug."""
     inv, live = inv or {}, live or {}
@@ -1030,13 +1031,30 @@ def acl_optimize(exs, inv=None, live=None):
             why = f"{len(allx)} regels met {PROTO[proto][1]} tussen dezelfde apparaten → één regel"
             props.append({"kind": "samen", "ids": [y["id"] for y in allx], "keep": ys[0]["id"], "new": new,
                           "before": allx, "why": why})
-    # waarschuwingen: het IP in de regel klopt niet meer met wat Omada nu ziet
-    warns = []
+    # verouderde IP's: de regel gebruikt een ander IP dan het apparaat nu heeft
+    warns, done = [], {i for pr in props for i in pr["ids"]}
     for x in exs:
-        for side, mac, ip in (("bron", x["src"], x.get("src_ip")), ("doel", x["dst"] if x["dst_kind"] == "device" else None, x.get("dst_ip"))):
+        if x["id"] in done:
+            continue
+        upd = {}
+        for side, mac, key in (("bron", x["src"], "src_ip"), ("doel", x["dst"] if x["dst_kind"] == "device" else None, "dst_ip")):
             now = (live.get(mac) or {}).get("ip") if mac else None
-            if mac and ip and now and now != ip:
-                warns.append(f"{_ex_label(x, inv)}: {side} heeft nu IP {now}, de regel gebruikt nog {ip}")
+            if mac and x.get(key) and now and now != x[key]:
+                upd[key] = now
+        if not upd:
+            continue
+        new = {**x, **upd}
+        sip, dip = new.get("src_ip"), new.get("dst_ip")
+        sn = _client_net(sip, nets_ or []) if sip and nets_ else None
+        dn = _client_net(dip, nets_ or []) if dip and nets_ else None
+        if x["dst_kind"] == "device" and sn and dn and sn["vlan"] == dn["vlan"]:
+            props.append({"kind": "zelfde", "ids": [x["id"]], "keep": None, "new": new, "before": [x],
+                          "why": f"beide apparaten zitten nu in {sn['name']}; verkeer binnen één VLAN gaat niet door de "
+                                 "gateway, dus deze regel is niet meer nodig"})
+        else:
+            what = ", ".join(f"{'bron' if k == 'src_ip' else 'doel'} {x[k]} → {v}" for k, v in upd.items())
+            props.append({"kind": "ip", "ids": [x["id"]], "keep": x["id"], "new": new, "before": [x],
+                          "why": f"IP-adres veranderd ({what}); de portal zet het nieuwe IP ook vast"})
     return props, warns
 
 
@@ -1047,6 +1065,19 @@ def _join_notes(xs):
         if n and n not in seen:
             seen.append(n)
     return "; ".join(seen)[:200]
+
+
+def pending_flag(a):
+    v = a["versions"][0] if a["versions"] else {}
+    return bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted(v.get("allow", [])) or \
+        a["exceptions"] != v.get("exceptions", []) or a["enabled"] != v.get("enabled", False) or \
+        sorted(a.get("no_wan", [])) != sorted(v.get("no_wan", []))
+
+
+def custom_rules(a):
+    """Eigen regels (overgenomen uit Omada of in de portal gemaakt), in de bewaarde volgorde."""
+    return [{"desc": f"{PREFIX}* {c['name']}"[:512], "raw": c["raw"], "policy": c["raw"].get("policy", 1), "custom": True}
+            for c in a.get("custom", [])]
 
 
 def desired_rules(a, nets_):
@@ -1123,6 +1154,9 @@ def desired_rules(a, nets_):
 
 
 def _rule_body(r, gid):
+    if r.get("raw"):                       # overgenomen / eigen regel: zoals bewaard, met portal-naam
+        return {**r["raw"], "description": r["desc"]}
+
     def ids(v):
         kind, val = v
         if kind == "net":
@@ -1161,6 +1195,8 @@ def acl_apply(a, reason="toegepast"):
 
     mine = [x for x in existing if str(x.get("description", "")).startswith(PREFIX)]
     want_rules, want_groups = desired_rules(a, nets_) if a["enabled"] else ([], {})
+    want_rules = custom_rules(a) + want_rules      # eigen regels altijd, ook als de VLAN-ACL uit staat
+    adopted = {c["orig_id"] for c in a.get("custom", []) if c.get("orig_id")}
     # 1. oude portal-regels weg (eerst: zo is er nooit een moment met een blokkade zonder uitzonderingen)
     for x in mine:
         OMADA.call("DELETE", f"{base}/acls/{x['id']}")
@@ -1186,6 +1222,12 @@ def acl_apply(a, reason="toegepast"):
                 raise
             wan_err.append(f"{r['desc'][len(PREFIX):]}: {e}")
     want_rules = [r for r in want_rules if not (r.get("wan") and any(r["desc"][len(PREFIX):] in w for w in wan_err))]
+    # 3b. overgenomen Omada-regels: het origineel pas weghalen nu de portal-versie er staat
+    for x in existing:
+        if x["id"] in adopted and not str(x.get("description", "")).startswith(PREFIX):
+            OMADA.call("DELETE", f"{base}/acls/{x['id']}")
+    for c in a.get("custom", []):
+        c.pop("orig_id", None)
     # 4. volgorde: regels van de gebruiker eerst (ongewijzigd), dan de portal-regels in onze volgorde
     if want_rules:
         after = _acl_osg()
@@ -1205,6 +1247,7 @@ def acl_apply(a, reason="toegepast"):
                        "no_wan": list(a.get("no_wan", [])),
                        "exceptions": json.loads(json.dumps(a["exceptions"])), "reason": reason}] + a["versions"])[:20]
     a["applied"] = int(time.time())
+    a.pop("custom_dirty", None)
     _save_acl(a)
     db.log(None, "acl", f"ACL {reason}: {len(want_rules)} portal-regel(s) op de gateway", "portal")
     if wan_err:
@@ -1317,7 +1360,8 @@ def acl_page():
                 _save_acl(a)
                 flash(f"Uitzondering aangepast: {_ex_label(x)}. Nog niet toegepast.", "ok")
             elif act == "opt_apply":
-                props, _w = acl_optimize(a["exceptions"])
+                live = {norm_mac(c["mac"]): c for c in clients()}
+                props, _w = acl_optimize(a["exceptions"], db.devices(), live, nets_)
                 pick = {int(v) for v in request.form.getlist("p")}
                 done, gone = 0, set()
                 for i, pr in enumerate(props):
@@ -1325,13 +1369,65 @@ def acl_page():
                         continue            # overlapt met een voorstel dat al is overgenomen: volgende keer opnieuw
                     for x in a["exceptions"]:
                         if x["id"] == pr["keep"]:
-                            x.update({k: pr["new"][k] for k in ("proto", "ports", "note", "retour")})
+                            if pr["kind"] == "ip":
+                                if x.get("src_ip") != pr["new"].get("src_ip"):
+                                    x["src_ip"], _h = _ensure_fixed_ip(sid, x["src"], nets_)
+                                if x["dst_kind"] == "device" and x.get("dst_ip") != pr["new"].get("dst_ip"):
+                                    x["dst_ip"], _h = _ensure_fixed_ip(sid, x["dst"], nets_)
+                            else:
+                                x.update({k: pr["new"][k] for k in ("proto", "ports", "note", "retour")})
                     drop = set(pr["ids"]) - {pr["keep"]}
                     a["exceptions"] = [x for x in a["exceptions"] if x["id"] not in drop]
                     gone |= set(pr["ids"])
                     done += 1
                 _save_acl(a)
                 flash(f"{done} verbetering(en) overgenomen. Nog niet toegepast: controleer en klik op Toepassen.", "ok")
+            elif act in ("adopt", "custom_edit", "custom_del", "site_new"):
+                import acl2
+                groups = _groups()
+                if act == "adopt":
+                    rule = next((r for r in _acl_osg() if r["id"] == request.form["rid"]), None)
+                    if not rule or str(rule.get("description", "")).startswith(PREFIX):
+                        raise OmadaError("Regel niet gevonden")
+                    acl2.adopt(a, rule)
+                    flash(f"“{rule.get('description')}” wordt bij Toepassen een portal-regel. Tot die tijd blijft het origineel staan.", "ok")
+                elif act == "custom_del":
+                    cid = int(request.form["id"])
+                    a["custom"] = [c for c in a["custom"] if c["id"] != cid]
+                    a["custom_dirty"] = True
+                    flash("Regel verwijderd (nog niet toegepast)", "ok")
+                else:
+                    f = request.form
+                    def ids(prefix):
+                        typ = int(f.get(prefix + "_type", "1"))
+                        vals = [v for v in f.getlist(prefix) if v]
+                        if not vals:
+                            raise OmadaError("Kies bij " + ("Van" if prefix == "src" else "Naar") + " minstens één netwerk of groep")
+                        return typ, vals
+                    st, sids = ids("src")
+                    dt, dids = ids("dst")
+                    proto = f.get("proto", "all")
+                    upd = {"policy": int(f.get("policy", "1")), "status": f.get("status", "1") == "1",
+                           "protocols": PROTO.get(proto, PROTO["all"])[0], "sourceType": st, "sourceIds": sids,
+                           "destinationType": dt, "destinationIds": dids}
+                    name = (f.get("name") or "").strip()[:200] or "regel"
+                    if act == "custom_edit":
+                        c = next((c for c in a["custom"] if c["id"] == int(f["id"])), None)
+                        if not c:
+                            raise OmadaError("Regel niet gevonden")
+                        c["name"], c["raw"] = name, {**c["raw"], **upd}
+                    else:
+                        wan_in = next((r["direction"]["wanInIds"] for r in _acl_osg() + [c["raw"] for c in a["custom"]]
+                                       if (r.get("direction") or {}).get("wanInIds")), None)
+                        if not wan_in:
+                            raise OmadaError("Geen SD-WAN/WAN-poort gevonden om de regel aan te koppelen")
+                        a["custom"].append({"id": int(time.time() * 1000), "name": name, "kind": "site",
+                                            "raw": {**upd, "syslog": False, "stateMode": 0,
+                                                    "direction": {"lanToWan": False, "lanToLan": False,
+                                                                  "wanInIds": wan_in, "vpnInIds": []}}})
+                    a["custom_dirty"] = True
+                    flash(f"Regel “{name}” opgeslagen (nog niet toegepast)", "ok")
+                _save_acl(a)
             elif act == "retour_ex":
                 xid = int(request.form["id"])
                 for x in a["exceptions"]:
@@ -1402,15 +1498,46 @@ def acl_page():
             return (1, 0)
     devs.sort(key=lambda r: (r["vlan"], _ipkey(r["ip"]), r["name"].lower()))   # per VLAN op IP-adres
     me = _client_net(request.remote_addr or "", nets_)
-    _props, _warns = acl_optimize(a["exceptions"], inv, act)
+    _props, _warns = acl_optimize(a["exceptions"], inv, act, nets_)
+    import acl2
+    groups = _groups()
+    adopted_ids = {c.get("orig_id") for c in a.get("custom", []) if c.get("orig_id")}
+    custom = [{**c, "label": acl2.label(c["raw"], nets_, groups), "kind": c.get("kind") or acl2.kind_of(c["raw"])}
+              for c in a.get("custom", [])]
+    for r in user_rules:
+        r["label"] = acl2.label(r, nets_, groups)
+        r["kind"] = acl2.kind_of(r)
+    choices = [{"id": n["id"], "name": f"{n['name']} ({n['subnet']})", "t": "net"} for n in nets_] + \
+              [{"id": g["groupId"], "name": g["name"] + ("" if not g.get("ipList") else " · " + ", ".join(
+                  f"{e['ip']}/{e.get('mask', 32)}" for e in g["ipList"][:3]) + ("…" if len(g["ipList"]) > 3 else "")),
+                "t": "grp"} for g in groups if g.get("type") in (0, 1)]
+    test = None
+    if request.args.get("t_src"):
+        def _ip(v):
+            if v == "internet":
+                return "1.1.1.1"
+            d = act.get(v) or {}
+            return d.get("ip") or (inv.get(v) or {}).get("ip") or v
+        tsrc, tdst = _ip(request.args["t_src"]), _ip(request.args.get("t_dst", ""))
+        tport = request.args.get("t_port", "").strip()
+        try:
+            res, rule, notes = acl2.check(tsrc, tdst, request.args.get("t_proto", "tcp"), int(tport) if tport.isdigit() else None,
+                                          existing, nets_, groups)
+            back, brule, _n = acl2.check(tdst, tsrc, request.args.get("t_proto", "tcp"), None, existing, nets_, groups) \
+                if request.args.get("t_dst") != "internet" else (None, None, [])
+        except ValueError:
+            res, rule, notes, back, brule = "onzeker", None, ["Ongeldig IP-adres"], None, None
+        test = {"src": tsrc, "dst": tdst, "res": res, "rule": rule, "notes": notes, "back": back, "brule": brule,
+                "pending": bool(pending_flag(a))}
     opt = (_props, _warns) if request.args.get("opt") else None
     opt_count = len(_props) + len(_warns)
-    pending = sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
+    pending = bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
         a["exceptions"] != (a["versions"][0]["exceptions"] if a["versions"] else []) or \
         a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False) or \
         sorted(a.get("no_wan", [])) != sorted((a["versions"][0].get("no_wan", []) if a["versions"] else []))
     return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
                            devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
+                           custom=custom, adopted_ids=adopted_ids, choices=choices, test=test, types=acl2.TYPES,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)
 
 

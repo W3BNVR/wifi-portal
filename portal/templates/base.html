@@ -180,8 +180,7 @@
   <a class="nl {{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}">{{ ic.i('grid') }}Dashboard</a>
   <div class="sg">Beheer</div>
   <a class="nl {{ 'on' if ep in ('all_clients','client') }}" href="{{ url_for('all_clients') }}">{{ ic.i('laptop') }}Beheerde apparaten</a>
-  <a class="nl {{ 'on' if ep in ('index','key','shared') }}" data-nohash="gast" href="{{ url_for('index') }}">{{ ic.i('qr') }}WiFi-sleutels &amp; QR-codes</a>
-  <a class="nl {{ 'on' if ep == 'guest_card' }}" data-hash="gast" href="{{ url_for('index') }}#gast">{{ ic.i('users') }}Gasttoegang</a>
+  <a class="nl {{ 'on' if ep in ('index','key','shared') }}" href="{{ url_for('index') }}">{{ ic.i('qr') }}WiFi-sleutels &amp; QR-codes</a>
   <a class="nl {{ 'on' if ep == 'logbook' }}" href="{{ url_for('logbook') }}">{{ ic.i('log') }}Gebeurtenislog</a>
   <div class="sg">Netwerk</div>
   <a class="nl {{ 'on' if ep == 'acl_page' }}" href="{{ url_for('acl_page') }}">{{ ic.i('layers') }}VLAN's &amp; ACL</a>

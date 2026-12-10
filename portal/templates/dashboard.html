@@ -34,10 +34,10 @@
     <span class="kic r">{{ ic.i('monitor', 26) }}</span>
     <span class="kb"><span class="kl">Kritiek offline</span><span class="kv">{{ crit_off|length }}</span></span>
     <span class="kf"><span class="ks">van {{ crit|length }} bewaakt</span><span class="pill {{ 'bad' if crit_off else 'good' }}">{{ ic.i('alert-circle' if crit_off else 'check', 14) }}{{ 'Kritiek' if crit_off else 'Alles online' }}</span></span></a>
-  <a class="kpi" href="{{ url_for('index') }}#gast">
-    <span class="kic b">{{ ic.i('users', 26) }}</span>
-    <span class="kb"><span class="kl">Gasttoegang actief</span><span class="kv">{{ guests|length }}</span></span>
-    <span class="kf"><span class="ks">{{ paused|length }} op internetpauze</span><span class="pill {{ 'good' if guests else 'neutral' }}">{{ ic.i('check', 14) if guests }}{{ 'Actief' if guests else 'Geen' }}</span></span></a>
+  <a class="kpi" href="{{ url_for('maintenance') }}">
+    <span class="kic o">{{ ic.i('signal', 26) }}</span>
+    <span class="kb"><span class="kl">Zwak signaal</span><span class="kv">{{ weak|length }}</span></span>
+    <span class="kf"><span class="ks">{{ paused|length }} op internetpauze</span><span class="pill {{ 'warn' if weak else 'good' }}">{{ ic.i('alert' if weak else 'check', 14) }}{{ 'Bekijken' if weak else 'In orde' }}</span></span></a>
 </div>
 
 <div class="g2">
@@ -112,7 +112,7 @@
   <h2>{{ ic.i('zap', 22, 'cacc') }}Snelle acties</h2>
   <div class="quick">
     <a href="{{ url_for('index') }}#nieuw">{{ ic.i('key', 26) }}<span>Nieuwe apparaatsleutel</span></a>
-    <a href="{{ url_for('index') }}#gast">{{ ic.i('user-plus', 26) }}<span>Gasttoegangssleutel maken</span></a>
+    <a href="{{ url_for('nm_map') }}">{{ ic.i('map', 26) }}<span>Netwerkkaart</span></a>
     <a href="{{ url_for('all_clients') }}">{{ ic.i('laptop', 26) }}<span>Alle apparaten bekijken</span></a>
     <a href="{{ url_for('acl_page') }}">{{ ic.i('layers', 26) }}<span>VLAN-regels (ACL)</span></a>
     <a href="#waakhond">{{ ic.i('activity', 26) }}<span>Watchdog (monitoring)</span></a>
@@ -200,6 +200,7 @@
   .kic.g { color:var(--ok); background:color-mix(in srgb,var(--ok) 13%,var(--card)) }
   .kic.b { color:var(--acc); background:color-mix(in srgb,var(--acc) 12%,var(--card)) }
   .kic.r { color:var(--err); background:color-mix(in srgb,var(--err) 12%,var(--card)) }
+  .kic.o { color:var(--warn); background:color-mix(in srgb,var(--warn) 13%,var(--card)) }
   .kb { display:flex; flex-direction:column; min-width:0 }
   .kl { font-size:16px; font-weight:500 }
   .kv { font-size:34px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums }
