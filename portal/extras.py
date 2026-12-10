@@ -1583,3 +1583,4 @@ import dashboard  # noqa: E402,F401  - startpagina
 import aplock  # noqa: E402,F401  - AP vastzetten + AP-scan
 import netmap_portal  # noqa: E402,F401  - NetMap (netwerkkaart) in de portal
 import health  # noqa: E402,F401  - netwerkgezondheid, Homey-meldingen, weekrapport
+import mdns  # noqa: E402,F401  - mDNS-regels tussen VLAN's (uitleg + beheer)

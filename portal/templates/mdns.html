@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}mDNS tussen VLAN's{% endblock %}
+{% block topmeta %}{{ rules|selectattr('status')|list|length }} van {{ rules|length }} regel(s) actief{% endblock %}
+{% macro netpick(name, sel) %}<div class="pk">{% for n in nets %}<label><input type="checkbox" name="{{ name }}" value="{{ n.id }}" {{ 'checked' if n.id in sel }}> {{ n.name }} <span class="muted">({{ n.vlan }})</span></label>{% endfor %}</div>{% endmacro %}
+{% macro profpick(sel) %}<div class="pk">{% for p in profiles|sort(attribute='name') %}<label title="{{ p.serviceIds|join(', ') }}"><input type="checkbox" name="prof" value="{{ p.id }}" {{ 'checked' if p.id in sel }}> {{ p.name }}</label>{% endfor %}</div>{% endmacro %}
+{% block body %}
+<style>
+  .ex { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px 22px }
+  .ex h3 { font-size:15px; margin:0 0 4px } .ex p { margin:0; color:var(--mute); font-size:14px }
+  .flow { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:14px 0 4px; font-size:14px }
+  .flow span.b { padding:6px 12px; border-radius:10px; border:1px solid var(--line); background:var(--hover) }
+  .tbl { width:100%; border-collapse:collapse; font-size:14px } .tbl th, .tbl td { text-align:left; padding:8px 10px 8px 0; border-top:1px solid var(--line); vertical-align:top }
+  .tbl th { font-weight:500; color:var(--mute); border-top:0 }
+  .chip { display:inline-block; font-size:12.5px; padding:1px 8px; margin:1px 2px 1px 0; border-radius:99px; border:1px solid var(--line) }
+  .chip.s { color:var(--acc); border-color:color-mix(in srgb,var(--acc) 35%,var(--line)) }
+  .rl { border-top:1px solid var(--line); padding:12px 0 }
+  .rl:first-of-type { border-top:0 }
+  .rl.off { opacity:.6 }
+  .rh { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+  .rh strong { font-size:15.5px }
+  .arrow { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); gap:10px; align-items:center; margin:8px 0 2px }
+  .arrow > div:nth-child(2) { color:var(--mute); text-align:center; font-size:13px }
+  .warn { color:var(--warn); font-size:13.5px; margin-top:6px } .warn b { font-weight:600 }
+  .pk { display:flex; flex-wrap:wrap; gap:6px 16px; margin:4px 0 10px }
+  .pk label { white-space:nowrap }
+  .fg { display:grid; gap:4px; margin-top:10px } .fg > b { font-size:13.5px; font-weight:600 }
+  .btns { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+  .ok2 { color:var(--ok) }
+  details.ed > summary { color:var(--acc); font-size:14px; margin-top:6px }
+  code { font-size:13px }
+</style>
+
+{% if err %}<div class="flash err">Omada niet bereikbaar: {{ err }}</div>{% endif %}
+
+<section class="card">
+  <h2>{{ ic.i('info', 22) }}Wat is mDNS en waarom heb je een regel nodig?</h2>
+  <p>Apparaten als een <strong>Chromecast</strong>, <strong>Sonos</strong>, <strong>AirPlay</strong>-speaker of printer melden zich op het netwerk met
+    <strong>mDNS</strong> (ook wel Bonjour of Zeroconf): een klein rondzendbericht “ik ben de Sonos Keuken, je vindt me op 10.0.40.5”.
+    Zo verschijnen ze vanzelf in de cast-knop of de Sonos-app, zonder dat je een IP-adres hoeft in te typen.</p>
+  <p>Zo'n rondzendbericht komt <strong>nooit verder dan het eigen VLAN</strong>. Staat de Chromecast in Media en je telefoon in User,
+    dan zie je hem dus niet. Een <strong>mDNS-regel</strong> in de gateway lost dat op: de gateway luistert in de <em>servicenetwerken</em>
+    en herhaalt de aankondigingen in de <em>clientnetwerken</em>.</p>
+  <div class="flow"><span class="b">Chromecast in <b>Media</b></span><span>── kondigt aan ──▶</span><span class="b">gateway (mDNS-regel)</span><span>── herhaalt ──▶</span><span class="b">telefoon in <b>User</b></span></div>
+  <div class="ex" style="margin-top:16px">
+    <div><h3>Servicenetwerk</h3><p>Waar de apparaten staan die iets <em>aanbieden</em>: speakers, Chromecasts, printers. Bij jou meestal Media of IoT.</p></div>
+    <div><h3>Clientnetwerk</h3><p>Waar de apparaten staan die ze moeten <em>vinden</em>: telefoons, laptops, en de NAS met Music Assistant (Management).</p></div>
+    <div><h3>Service (Bonjour-profiel)</h3><p>Wélke aankondigingen worden doorgegeven, bv. Google Cast (<code>_googlecast._tcp</code>) of Sonos (<code>_sonos._tcp</code>). Alleen wat je kiest gaat door.</p></div>
+    <div><h3>Vinden ≠ verbinden</h3><p>mDNS regelt alleen dat je het apparaat <em>ziet</em>. Het afspelen zelf is gewoon netwerkverkeer en moet door de
+      <a href="{{ url_for('acl_page') }}">VLAN-ACL</a> mogen: client → service, en voor Sonos/Chromecast ook de stream terug naar de server (bv. Media → NAS).</p></div>
+  </div>
+  <p class="muted" style="margin-top:14px">Tip: kies alleen de services en netwerken die je echt nodig hebt. Elke regel maakt apparaten zichtbaar in een ander VLAN;
+    het Gast-netwerk hoort er normaal gesproken niet bij. De regels staan in Omada onder Instellingen → Services → mDNS; deze pagina past diezelfde regels aan.</p>
+</section>
+
+<section class="card">
+  <h2>{{ ic.i('layers', 22) }}Wie ziet wat? <span class="muted">· alleen actieve regels</span></h2>
+  <table class="tbl"><tr><th>Apparaten in…</th><th>zien services uit…</th></tr>
+  {% for n in nets %}{% set s = sees.get(n.id, {}) %}
+  <tr><td><strong>{{ n.name }}</strong> <span class="muted">VLAN {{ n.vlan }}</span></td>
+    <td>{% for sid_, names in s.items() %}<div><span class="chip s">{{ by_id[sid_].name if sid_ in by_id else sid_ }}</span>
+      <span class="muted">{{ names|sort|join(', ') }}</span></div>{% else %}<span class="muted">alleen het eigen VLAN</span>{% endfor %}</td></tr>
+  {% endfor %}</table>
+</section>
+
+<section class="card" id="regels">
+  <h2>{{ ic.i('list', 22) }}mDNS-regels</h2>
+  {% if not acl_on %}<p class="muted">De VLAN-ACL staat uit; alle VLAN's mogen elkaar bereiken, dus er is geen ACL-controle.</p>{% endif %}
+  {% for r in rules %}
+  <div class="rl {{ '' if r.status else 'off' }}" id="r-{{ r.id }}">
+    <div class="rh"><strong>{{ r.name }}</strong>
+      <span class="tag {{ 'ok' if r.status else '' }}">{{ 'actief' if r.status else 'uit' }}</span>
+      <span style="flex:1"></span>
+      <form method="post" class="btns"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}">
+        <button name="action" value="toggle" class="ghost2">{{ 'Uitzetten' if r.status else 'Aanzetten' }}</button>
+        <button name="action" value="del" class="ghost" onclick="return confirm('mDNS-regel “{{ r.name }}” verwijderen? Dit kun je niet ongedaan maken.')">Verwijderen</button></form>
+    </div>
+    <div class="arrow">
+      <div>{% for n in r.svc %}<span class="chip s">{{ n.name }}</span>{% else %}<span class="muted">geen servicenetwerk</span>{% endfor %}</div>
+      <div>── aankondigingen ──▶</div>
+      <div>{% for n in r.cli %}<span class="chip">{{ n.name }}</span>{% else %}<span class="muted">geen clientnetwerk</span>{% endfor %}</div>
+    </div>
+    <div class="muted">Services: {{ r.profs|join(', ') or '—' }}</div>
+    {% if r.status and r.acl_bad %}<div class="warn">{{ ic.i('alert', 16) }} <b>Wel zichtbaar, niet bruikbaar:</b>
+      de ACL blokkeert {% for c, s in r.acl_bad %}{{ c.name }} → {{ s.name }}{{ ', ' if not loop.last }}{% endfor %}.
+      Zet dat paar aan in de <a href="{{ url_for('acl_page') }}">VLAN-matrix</a> of maak een uitzondering.</div>{% endif %}
+    {% if r.status and r.acl_part %}<div class="warn" style="color:var(--mute)">{{ ic.i('info', 16) }}
+      Alleen via uitzonderingen: {% for c, s in r.acl_part %}{{ c.name }} → {{ s.name }}{{ ', ' if not loop.last }}{% endfor %} (niet elk apparaat mag verbinden).</div>{% endif %}
+    <details class="ed"><summary>Bewerken</summary>
+      <form method="post" class="fg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{{ r.id }}">
+        <input type="hidden" name="status" value="{{ '1' if r.status else '0' }}">
+        <b>Naam</b><input type="text" name="name" value="{{ r.name }}" maxlength="64">
+        <b>Servicenetwerken <span class="muted">(waar de speakers/Chromecasts staan)</span></b>{{ netpick('svc', r.svc|map(attribute='id')|list) }}
+        <b>Clientnetwerken <span class="muted">(wie ze moet kunnen vinden)</span></b>{{ netpick('cli', r.cli|map(attribute='id')|list) }}
+        <b>Services</b>{{ profpick(r.profileIds or []) }}
+        <div class="btns"><button>Opslaan</button></div>
+      </form></details>
+  </div>
+  {% else %}<p class="muted">Nog geen mDNS-regels.</p>{% endfor %}
+</section>
+
+<section class="card" id="nieuw">
+  <h2>{{ ic.i('plus-circle', 22) }}Nieuwe regel</h2>
+  <form method="post" class="fg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="new">
+    <b>Naam</b><input type="text" name="name" maxlength="64" placeholder="bv. IOT > USER">
+    <b>Servicenetwerken <span class="muted">(waar de apparaten staan die iets aanbieden)</span></b>{{ netpick('svc', []) }}
+    <b>Clientnetwerken <span class="muted">(wie ze moet kunnen vinden)</span></b>{{ netpick('cli', []) }}
+    <b>Services</b>{{ profpick([]) }}
+    <div class="btns"><button>Regel maken</button><span class="muted">Wordt direct op de gateway gezet.</span></div>
+  </form>
+</section>
+
+<section class="card" id="services">
+  <h2>{{ ic.i('wifi', 22) }}Services <span class="muted">· Bonjour-profielen</span></h2>
+  <table class="tbl"><tr><th>Naam</th><th>mDNS-types</th><th></th></tr>
+  {% for p in profiles|sort(attribute='name') %}
+  <tr><td>{{ p.name }}</td><td class="mac">{{ p.serviceIds|join(', ') }}</td><td class="muted">{{ 'ingebouwd' if p.defaultProfile else 'eigen' }}</td></tr>
+  {% endfor %}</table>
+  <details style="margin-top:12px"><summary>Eigen service toevoegen</summary>
+    <form method="post" class="fg"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="svc_new">
+      <b>Naam</b><input type="text" name="pname" maxlength="64" placeholder="bv. Home Assistant">
+      <b>mDNS-types <span class="muted">(gescheiden door komma's)</span></b><input type="text" name="pids" placeholder="_home-assistant._tcp.local, _hap._tcp.local">
+      <div class="btns"><button>Service maken</button></div>
+      <p class="muted">Bekende types: Chromecast <code>_googlecast._tcp</code> · Sonos <code>_sonos._tcp</code> · Spotify Connect <code>_spotify-connect._tcp</code> ·
+        AirPlay <code>_airplay._tcp</code> + <code>_raop._tcp</code> · HomeKit <code>_hap._tcp</code> · Matter <code>_matterc._udp</code> · printers <code>_ipp._tcp</code>.</p>
+    </form></details>
+</section>
+{% endblock %}
