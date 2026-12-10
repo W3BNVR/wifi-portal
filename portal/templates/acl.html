@@ -9,7 +9,7 @@
     </div>
     <select name="{{ s }}_vlan" class="pv" {{ ('multiple size=' ~ nets|length) if multi }} style="width:100%{{ ';display:none' if kind != 'vlan' }}">
       {% for n in nets %}<option value="{{ n.vlan }}" {{ 'selected' if n.vlan in vlans }}>{{ n.name }} ({{ n.vlan }})</option>{% endfor %}</select>
-    {% if multi %}<span class="muted pvh" style="font-size:12px{{ ';display:none' if kind != 'vlan' }}">Meerdere VLAN's kiezen met Ctrl/⌘; per combinatie komt er een eigen uitzondering.</span>{% endif %}
+    {% if multi %}<span class="muted pvh" style="font-size:12px{{ ';display:none' if kind != 'vlan' }}">Meerdere kiezen met Ctrl/⌘; elke extra combinatie wordt een eigen uitzondering.</span>{% endif %}
     <select name="{{ s }}_dev" class="pd" style="width:100%{{ ';display:none' if kind == 'vlan' }}">
       {% for g in devs|groupby('vlan') %}<optgroup label="{{ g.grouper or 'Onbekend' }}">
         {% for d in g.list %}<option value="{{ d.mac }}" {{ 'disabled' if d.random }} {{ 'selected' if d.mac == dev }}>{{ d.name }} — {{ d.ip }}{{ ' (privé-MAC)' if d.random }}{{ '' if d.online else ' · offline' }}</option>{% endfor %}
@@ -171,8 +171,8 @@
   <form method="post" class="editform" id="ed{{ x.id }}" hidden>
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit_ex"><input type="hidden" name="id" value="{{ x.id }}">
     <div class="sides">
-      <div><b>Van</b>{{ side('src', 'heel VLAN', 'één apparaat', 'vlan' if x.src_kind == 'vlan' else 'device', [x.src|int] if x.src_kind == 'vlan' else [], x.src if x.src_kind != 'vlan' else none) }}</div>
-      <div><b>Naar</b>{{ side('dst', 'heel VLAN', 'één apparaat', x.dst_kind, [x.dst|int] if x.dst_kind == 'vlan' else [], x.dst if x.dst_kind != 'vlan' else none) }}</div>
+      <div><b>Van</b>{{ side('src', "een of meer VLAN's", 'één apparaat', 'vlan' if x.src_kind == 'vlan' else 'device', [x.src|int] if x.src_kind == 'vlan' else [], x.src if x.src_kind != 'vlan' else none, true) }}</div>
+      <div><b>Naar</b>{{ side('dst', "een of meer VLAN's", 'één apparaat', x.dst_kind, [x.dst|int] if x.dst_kind == 'vlan' else [], x.dst if x.dst_kind != 'vlan' else none, true) }}</div>
     </div>
     <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if (x.proto or 'all') == k }}>{{ v[1] }}</option>{% endfor %}</select></label>
     <label>Poort(en) <input type="text" name="ports" value="{{ x.ports or '' }}" placeholder="leeg = alle"></label>

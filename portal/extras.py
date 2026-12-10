@@ -1407,19 +1407,29 @@ def acl_page():
                 proto = request.form.get("proto", "all")
                 if proto not in PROTO:
                     raise OmadaError("Onbekend protocol")
-                notes = []
+                notes, extra = [], []
+                x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
+                         note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1")
                 if request.form.get("src_kind") and request.form.get("dst_kind"):
-                    s_ = _ex_side(request.form, "src", sid, nets_, notes)[0]
-                    d_ = _ex_side(request.form, "dst", sid, nets_, notes)[0]
-                    if _ex_same(s_, d_, nets_):
+                    srcs = _ex_side(request.form, "src", sid, nets_, notes, multi=True)
+                    dsts = _ex_side(request.form, "dst", sid, nets_, notes, multi=True)
+                    combos = [(s_, d_) for s_ in srcs for d_ in dsts if not _ex_same(s_, d_, nets_)]
+                    if not combos:
                         raise OmadaError("Bron en doel zitten in hetzelfde VLAN; dat verkeer gaat niet langs de gateway")
                     for k in ("src_ip", "dst_ip"):
                         x.pop(k, None)
-                    x.update(_ex_fields(s_, d_))
-                x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
-                         note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1")
+                    x.update(_ex_fields(*combos[0]))
+                    base = int(time.time() * 1000)
+                    pos = a["exceptions"].index(x) + 1
+                    for j, (s_, d_) in enumerate(combos[1:]):   # extra VLAN's: eigen uitzondering, direct eronder
+                        y = {"id": base + j, **_ex_fields(s_, d_),
+                             **{k: x[k] for k in ("proto", "ports", "note", "retour")}}
+                        a["exceptions"].insert(pos + j, y)
+                        extra.append(y)
                 _save_acl(a)
-                flash(f"Uitzondering aangepast: {_ex_label(x)}. Nog niet toegepast.", "ok")
+                flash(f"Uitzondering aangepast: {_ex_label(x)}"
+                      + (f"; extra toegevoegd: {'; '.join(_ex_label(y) for y in extra)}" if extra else "")
+                      + f"{' — ' + '; '.join(notes) if notes else ''}. Nog niet toegepast.", "ok")
             elif act == "opt_apply":
                 live = {norm_mac(c["mac"]): c for c in clients()}
                 props, _w = acl_optimize(a["exceptions"], db.devices(), live, nets_)
