@@ -171,7 +171,8 @@ def acllog_page():
             host = (c.get("acllog_host") or "").strip() or "10.0.0.2"
             try:
                 X.OMADA.call("PATCH", f"/v1/{{cid}}/sites/{c['site']}/remote-logging",
-                             json={"enable": True, "host": host, "port": PORT, "moreClientLog": False})
+                             json={"remoteLog": {"enable": True, "host": host, "port": PORT,
+                                                 "moreClientLog": bool(_remote().get("moreClientLog"))}})
                 db.log(None, "acl", f"Remote logging van de site gezet op {host}:{PORT} (ACL-logboek)", "portal")
                 flash(f"Remote logging van de site staat nu op {host}:{PORT}.", "ok")
             except Exception as e:  # noqa: BLE001
