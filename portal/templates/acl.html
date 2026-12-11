@@ -39,10 +39,13 @@
   .tog { padding:6px 12px; border-radius:10px; font:inherit; white-space:nowrap; cursor:pointer }
   .tog.off { background:var(--card); color:var(--mute); border:1px solid var(--line) }
   .tog.off:hover { background:var(--hover); color:var(--ink) }
-  .rtr { margin-top:12px; padding-top:10px; border-top:1px solid var(--line) }
-  .rtl { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center }
-  .rti { cursor:pointer } .rti .tog { display:inline-block; font-size:13px; padding:5px 10px }
-  .rti.mirror .tog { opacity:.45 }
+  .cst { width:38px; height:28px; padding:0; border-radius:8px; font-weight:600; font-size:14px; line-height:1; cursor:pointer; border:1px solid var(--line);
+         background:var(--card); color:var(--mute); display:inline-flex; align-items:center; justify-content:center }
+  .cst.s1 { background:var(--acc); border-color:transparent; color:var(--onacc) }
+  .cst.s2 { background:color-mix(in srgb,var(--ok) 18%,var(--card)); color:var(--ok); border-color:color-mix(in srgb,var(--ok) 45%,var(--line)) }
+  .cst.s3 { background:var(--ok); border-color:transparent; color:#fff }
+  b.cst { width:auto; min-width:30px; height:22px; padding:0 6px; font-size:12px; cursor:default }
+  .lgd { display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:10px; font-size:13px; align-items:center }
   .tog.on { background:color-mix(in srgb,var(--ok) 14%,var(--card)); color:var(--ok); border:1px solid color-mix(in srgb,var(--ok) 45%,var(--line)); font-weight:600 }
   .optbtn { display:inline-flex; gap:8px; align-items:center; padding:7px 14px; border-radius:10px; text-decoration:none; font-weight:600;
             color:var(--acc); background:color-mix(in srgb,var(--acc) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
@@ -115,26 +118,18 @@
         {% for d in nets %}
           {% if s.vlan == d.vlan %}<td class="self">—</td>
           {% else %}{% set k = s.vlan ~ '>' ~ d.vlan %}
-          <td title="{{ s.name }} mag verbindingen starten naar {{ d.name }}"><input type="checkbox" name="allow" value="{{ k }}" {{ 'checked' if k in a.allow }}></td>
+          {% set st = (3 if k in (a.retour or []) else 2 if k in (a.invalid or []) else 1) if k in a.allow else 0 %}
+          <td><button type="button" class="cst s{{ st }}" data-k="{{ k }}" data-s="{{ s.name }}" data-d="{{ d.name }}">{{ ['', '✓', '✓↩', '⇄'][st] }}</button>
+            <input type="hidden" name="cell" value="{{ k }}={{ st }}"></td>
           {% endif %}
         {% endfor %}
         <td class="wan" title="{{ s.name }} mag naar internet"><input type="checkbox" name="wan" value="{{ s.vlan }}" {{ '' if s.vlan in (a.no_wan or []) else 'checked' }}></td></tr>
       {% endfor %}
     </table></div>
-    <div class="rtr">
-      <b>Retourverkeer</b> <span class="muted">· per toegestaan VLAN-paar: mag het doel ook zelf verbindingen terug openen naar de bron?
-        Gewone antwoorden komen altijd al terug; dit is voor o.a. Sonos, camerabeelden en apps die terugbellen.</span>
-      <div class="rtl">
-      {% for s in nets %}{% for d in nets %}{% if s.vlan != d.vlan %}{% set k = s.vlan ~ '>' ~ d.vlan %}{% set on = k in (a.retour or []) %}
-        <label class="rti" data-pair="{{ k }}" data-mirror="{{ d.vlan ~ '>' ~ s.vlan }}" hidden>
-          <input type="checkbox" name="retour" value="{{ k }}" {{ 'checked' if on }} hidden>
-          <span class="tog {{ 'on' if on else 'off' }}">{{ s.name }} → {{ d.name }} <span class="rt">{{ '✓ Retour aan' if on else 'Retour uit' }}</span></span>
-          <span class="muted mir" hidden>(al open: {{ d.name }} → {{ s.name }})</span>
-        </label>
-      {% endif %}{% endfor %}{% endfor %}
-      <span class="muted" id="rtnone">Vink eerst in de matrix een VLAN-paar aan.</span>
-      </div>
-    </div>
+    <div class="lgd"><span><b class="cst s1">✓</b> rij mag verbindingen starten naar kolom; antwoorden komen terug</span>
+      <span><b class="cst s2">✓↩</b> ook antwoorden die de gateway “ongeldig” vindt (na een time-out of herstart)</span>
+      <span><b class="cst s3">⇄</b> kolom mag ook zelf verbindingen terug openen (o.a. Sonos, camerabeelden)</span>
+      <span class="muted">Klik op een vakje om door de standen te gaan.</span></div>
     <div style="margin-top:8px"><button>Matrix opslaan</button> <span class="muted">Opslaan past nog niets toe op de gateway.</span></div>
   </form>
 </section>
@@ -258,7 +253,7 @@
   {% for v in a.versions[:10] %}
   <div class="row"><div class="inline">
     <span style="flex:1"><span class="muted">{{ (v.ts * 1000)|ago }}</span> · {{ v.reason }} · {{ 'aan' if v.enabled else 'uit' }},
-      {{ v.allow|length }} toegestaan{{ ', ' ~ v.retour|length ~ ' met retour' if v.retour }}, {{ v.exceptions|length }} uitzondering(en)</span>
+      {{ v.allow|length }} toegestaan{{ ', ' ~ v.retour|length ~ ' ⇄' if v.retour }}{{ ', ' ~ v.invalid|length ~ ' ✓↩' if v.invalid }}, {{ v.exceptions|length }} uitzondering(en)</span>
     {% if not loop.first %}
     <form method="post" class="inline" onsubmit="return confirm('Deze versie terugzetten en toepassen?')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="restore"><input type="hidden" name="v" value="{{ loop.index0 }}">
@@ -360,26 +355,18 @@ setTimeout(()=>fetch('{{ url_for('acl_confirm') }}', {method:'POST', body:new UR
 {% endif %}
 </script>
 <script>
-(function () {
-  const sync = () => {
-    const allow = new Set([...document.querySelectorAll('input[name=allow]:checked')].map(i => i.value));
-    let n = 0;
-    document.querySelectorAll('.rti').forEach(l => {
-      const show = allow.has(l.dataset.pair), mir = allow.has(l.dataset.mirror);
-      l.hidden = !show; if (show) n++;
-      l.classList.toggle('mirror', mir); l.querySelector('.mir').hidden = !mir;
-    });
-    document.getElementById('rtnone').hidden = n > 0;
-  };
-  document.querySelectorAll('.rti').forEach(l => l.addEventListener('click', e => {
-    e.preventDefault();
-    const cb = l.querySelector('input'), t = l.querySelector('.tog');
-    cb.checked = !cb.checked;
-    t.classList.toggle('on', cb.checked); t.classList.toggle('off', !cb.checked);
-    l.querySelector('.rt').textContent = cb.checked ? '✓ Retour aan' : 'Retour uit';
-  }));
-  document.querySelectorAll('input[name=allow]').forEach(i => i.addEventListener('change', sync));
-  sync();
-})();
+document.querySelectorAll('.cst[data-k]').forEach(b => {
+  const tip = st => [b.dataset.s + ' → ' + b.dataset.d + ': dicht',
+    b.dataset.s + ' mag verbindingen starten naar ' + b.dataset.d,
+    'idem, en ook “ongeldige” antwoorden van ' + b.dataset.d + ' komen terug',
+    'tweerichting: ' + b.dataset.d + ' mag ook zelf verbindingen openen naar ' + b.dataset.s][st];
+  let st = +b.nextElementSibling.value.split('=')[1];
+  b.title = tip(st);
+  b.addEventListener('click', () => {
+    st = (st + 1) % 4;
+    b.className = 'cst s' + st; b.textContent = ['', '✓', '✓↩', '⇄'][st]; b.title = tip(st);
+    b.nextElementSibling.value = b.dataset.k + '=' + st;
+  });
+});
 </script>
 {% endblock %}
