@@ -1292,10 +1292,58 @@ def _rule_body(r, gid):
     return b
 
 
+GW_BUSY = {0: "niet verbonden", 1: "niet verbonden", 10: "bezig met inrichten", 11: "bezig met configureren",
+           12: "bezig met updaten", 13: "bezig met herstarten"}
+
+
+def gateway_state(sid):
+    """(ok, tekst): kan de gateway nu een nieuwe configuratie aan?"""
+    try:
+        for d in OMADA.pages(f"/v1/{{cid}}/sites/{sid}/devices"):
+            if d.get("type") == "gateway":
+                if d.get("status") == 0:
+                    return False, f"{d.get('name') or 'De gateway'} is niet verbonden met de controller"
+                busy = GW_BUSY.get(d.get("detailStatus"))
+                if busy:
+                    return False, f"{d.get('name') or 'De gateway'} is {busy}"
+                return True, ""
+    except Exception:  # noqa: BLE001
+        pass
+    return True, ""
+
+
+LAST_APPLY = {}
+_CMP = ("status", "policy", "protocols", "sourceType", "sourceIds", "destinationType", "destinationIds", "syslog",
+        "stateMode", "direction", "states")
+
+
+def _norm_rule(r):
+    out = {}
+    for k in _CMP:
+        v = r.get(k)
+        if k == "states" and r.get("stateMode") != 1:
+            continue
+        if k == "direction":
+            v = {kk: (sorted(vv) if isinstance(vv, list) else bool(vv)) for kk, vv in (v or {}).items()
+                 if kk in ("lanToLan", "lanToWan", "wanInIds", "vpnInIds")}
+        elif k == "states":
+            v = {kk: bool(vv) for kk, vv in (v or {}).items()}
+        elif isinstance(v, list):
+            v = sorted(v, key=str)
+        elif k in ("syslog", "status"):
+            v = bool(v)
+        out[k] = v
+    return out
+
+
 def acl_apply(a, reason="toegepast"):
-    """Zet de portal-regels op de gateway. Bestaande (eigen) regels van de gebruiker blijven ongemoeid."""
+    """Zet de portal-regels op de gateway. Bestaande (eigen) regels van de gebruiker blijven ongemoeid.
+    Alleen wat echt verandert wordt aangepast: elke wijziging laat de gateway opnieuw configureren."""
     sid = A.cfg()["site"]
     base = f"/v1/{{cid}}/sites/{sid}"
+    ok, why = gateway_state(sid)
+    if not ok:
+        raise OmadaError(f"{why}. Wacht tot de gateway weer 'Connected' is en probeer het dan opnieuw.")
     nets_ = OMADA.networks(sid)
     existing = _acl_osg()
     groups_now = _groups()
@@ -1316,9 +1364,6 @@ def acl_apply(a, reason="toegepast"):
     acl2.normalize(a, nets_, _groups())            # verkeerde bron/doel-soort in eigen regels rechtzetten
     want_rules = custom_rules(a) + want_rules      # eigen regels altijd, ook als de VLAN-ACL uit staat
     adopted = {c["orig_id"] for c in a.get("custom", []) if c.get("orig_id")}
-    # 1. oude portal-regels weg (eerst: zo is er nooit een moment met een blokkade zonder uitzonderingen)
-    for x in mine:
-        OMADA.call("DELETE", f"{base}/acls/{x['id']}")
     # 2. groepen: ontbrekende maken, gewijzigde bijwerken
     gid = {}
     have = {g["name"]: g for g in groups_now if str(g.get("name", "")).startswith(PREFIX)}
@@ -1331,16 +1376,30 @@ def acl_apply(a, reason="toegepast"):
     if any(v is None for v in gid.values()):
         fresh = {g["name"]: g["groupId"] for g in _groups()}
         gid = {k: v or fresh.get(k) for k, v in gid.items()}
-    # 3. nieuwe regels in volgorde aanmaken (uitzonderingen, toegestaan, blokkade als laatste)
-    wan_err = []
+    # 3. alleen nieuwe of gewijzigde regels aanmaken; ongewijzigde blijven gewoon staan
+    wan_err, keep, made = [], set(), 0
+    by_desc = {}
+    for x in mine:
+        by_desc.setdefault(x.get("description"), []).append(x)
     for r in want_rules:
+        body = _rule_body(r, gid)
+        same = next((x for x in by_desc.get(body["description"], []) if x["id"] not in keep
+                     and _norm_rule(x) == _norm_rule(body)), None)
+        if same:
+            keep.add(same["id"])
+            continue
         try:
-            OMADA.call("POST", f"{base}/acls/osg-acls", json=_rule_body(r, gid))
+            OMADA.call("POST", f"{base}/acls/osg-acls", json=body)
+            made += 1
         except Exception as e:  # noqa: BLE001 - internetregels als laatste; een fout daar mag de rest niet tegenhouden
             if not r.get("wan"):
                 raise
             wan_err.append(f"{r['desc'][len(PREFIX):]}: {e}")
     want_rules = [r for r in want_rules if not (r.get("wan") and any(r["desc"][len(PREFIX):] in w for w in wan_err))]
+    # 3a. vervallen en vervangen portal-regels weg (pas nu: de nieuwe versie staat er al)
+    gone = [x for x in mine if x["id"] not in keep]
+    for x in gone:
+        OMADA.call("DELETE", f"{base}/acls/{x['id']}")
     # 3b. overgenomen Omada-regels: het origineel pas weghalen nu de portal-versie er staat
     for x in existing:
         if x["id"] in adopted and not str(x.get("description", "")).startswith(PREFIX):
@@ -1348,13 +1407,14 @@ def acl_apply(a, reason="toegepast"):
     for c in a.get("custom", []):
         c.pop("orig_id", None)
     # 4. volgorde: regels van de gebruiker eerst (ongewijzigd), dan de portal-regels in onze volgorde
-    if want_rules:
+    if want_rules and (made or gone or adopted):
         after = _acl_osg()
         user = sorted((x for x in after if not str(x.get("description", "")).startswith(PREFIX)), key=lambda x: x["index"])
         pos = {r["desc"]: i for i, r in enumerate(want_rules)}
         portal = sorted((x for x in after if x.get("description") in pos), key=lambda x: pos[x["description"]])
         order = {x["id"]: i + 1 for i, x in enumerate(user + portal)}
-        OMADA.call("POST", f"{base}/acls/modifyIndex", json={"type": "gateway", "indexes": order})
+        if [x["id"] for x in sorted(after, key=lambda x: x["index"])] != list(order):
+            OMADA.call("POST", f"{base}/acls/modifyIndex", json={"type": "gateway", "indexes": order})
     # 5. ongebruikte portal-groepen opruimen
     for name, g in have.items():
         if name not in want_groups:
@@ -1369,7 +1429,9 @@ def acl_apply(a, reason="toegepast"):
     a["applied"] = int(time.time())
     a.pop("custom_dirty", None)
     _save_acl(a)
-    db.log(None, "acl", f"ACL {reason}: {len(want_rules)} portal-regel(s) op de gateway", "portal")
+    db.log(None, "acl", f"ACL {reason}: {len(want_rules)} portal-regel(s); {made} nieuw/gewijzigd, {len(gone)} weg, "
+                        f"{len(keep)} ongewijzigd", "portal")
+    LAST_APPLY.update(made=made, gone=len(gone), keep=len(keep))
     if wan_err:
         db.log(None, "acl", "Internetregel niet geplaatst: " + "; ".join(wan_err), "portal")
         if has_request_context():
@@ -1612,10 +1674,16 @@ def acl_page():
                 a["rollback"] = prev
                 n = acl_apply(a, {"apply": "toegepast", "disable": "uitgezet", "restore": "versie teruggezet"}[act])
                 a = _load_acl()
+                ch = LAST_APPLY
+                if not (ch.get("made") or ch.get("gone")):
+                    flash(f"Niets veranderd: alle {n} portal-regels stonden al zo op de gateway; de gateway hoeft niet "
+                          "opnieuw te configureren.", "ok")
+                    return redirect(url_for("acl_page"))
                 a["confirm_by"] = time.time() + 180
                 a["rollback"] = prev
                 _save_acl(a)
-                flash(f"Toegepast: {n} portal-regel(s) op de gateway. Deze pagina bevestigt automatisch; lukt dat niet "
+                flash(f"Toegepast: {n} portal-regel(s) op de gateway ({ch.get('made', 0)} nieuw of gewijzigd, "
+                      f"{ch.get('gone', 0)} weg, {ch.get('keep', 0)} ongewijzigd). Deze pagina bevestigt automatisch; lukt dat niet "
                       "binnen 3 minuten, dan zet de portal de vorige instellingen terug.", "ok")
         except Exception as e:  # noqa: BLE001
             flash(f"Mislukt: {e}", "err")
@@ -1703,7 +1771,8 @@ def acl_page():
                  key=lambda e: (order.get(e["sv"], 99), e["x"].get("src_kind") != "vlan", e["label"].lower()))
     for e in exv:
         e["g"] = f"{order.get(e['sv'], 99):02d}{e['sv']}"
-    return render_template("acl.html", a=a, nets=nets_, exv=exv, user_rules=user_rules, portal_rules=portal_rules, want=want,
+    gw_ok, gw_why = gateway_state(sid)
+    return render_template("acl.html", a=a, nets=nets_, exv=exv, gw_ok=gw_ok, gw_why=gw_why, user_rules=user_rules, portal_rules=portal_rules, want=want,
                            devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
                            custom=custom, adopted_ids=adopted_ids, choices=choices, test=test, types=acl2.TYPES,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)

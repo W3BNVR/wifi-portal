@@ -249,6 +249,8 @@
 
 <section class="card">
   <h2>Toepassen</h2>
+  {% if not gw_ok %}<div class="flash err" style="margin-bottom:10px"><b>{{ gw_why }}.</b> Toepassen kan pas als de gateway in
+    Omada weer op “Connected” staat. Elke wijziging laat de gateway opnieuw configureren; pas daarom niet kort achter elkaar toe.</div>{% endif %}
   <details><summary>Regels die de portal op de gateway zet ({{ want|length }})</summary>
     {% for r in want %}<div class="rule"><span class="pol{{ r.policy }}">{{ 'toestaan' if r.policy else 'blokkeren' }}</span> · {{ r.desc[8:] }}</div>{% endfor %}
   </details>
