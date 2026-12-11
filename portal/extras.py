@@ -913,6 +913,9 @@ def _load_acl():
     a.setdefault("allow", [])          # ["25>50", ...] = VLAN 25 mag verbindingen starten naar VLAN 50
     a.setdefault("exceptions", [])     # zie acl_add_exception
     a.setdefault("retour", [])         # ["25>40", ...] = ⇄: bij toegestaan 25 → 40 mag 40 ook zelf terug naar 25
+    for x in a["exceptions"]:          # dubbele stukjes in opmerkingen (na samenvoegen) opruimen
+        if x.get("note") and ";" in x["note"]:
+            x["note"] = _join_notes([x])
     a["invalid"] = []                  # vroeger ✓↩; vervallen: de blokkade laat 'ongeldige' pakketten nu altijd door
     a.setdefault("no_wan", [])         # [40, ...] = VLAN 40 mag niet naar internet
     a.setdefault("custom", [])         # eigen / overgenomen Omada-regels (ook site-naar-site), zie acl2.py
@@ -1117,9 +1120,10 @@ def acl_optimize(exs, inv=None, live=None, nets_=None):
 def _join_notes(xs):
     seen = []
     for x in xs:
-        n = (x.get("note") or "").strip()
-        if n and n not in seen:
-            seen.append(n)
+        for n in (x.get("note") or "").split(";"):
+            n = n.strip()
+            if n and n not in seen:
+                seen.append(n)
     return "; ".join(seen)[:200]
 
 
@@ -1676,7 +1680,24 @@ def acl_page():
         sorted(a.get("no_wan", [])) != sorted((a["versions"][0].get("no_wan", []) if a["versions"] else [])) or \
         sorted(a.get("retour", [])) != sorted((a["versions"][0].get("retour", []) if a["versions"] else [])) or \
         sorted(a.get("invalid", [])) != sorted((a["versions"][0].get("invalid", []) if a["versions"] else []))
-    return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
+    by_vlan = {n["vlan"]: n["name"] for n in nets_}
+
+    def vlan_name(kind, val, ip):
+        if kind == "vlan":
+            return by_vlan.get(int(val), str(val))
+        if kind in ("ip", "inet"):
+            n = _client_net(ip or "", nets_) if kind == "ip" else None
+            return n["name"] if n else "internet"
+        n = _client_net(ip or "", nets_) if ip else None
+        return n["name"] if n else "onbekend"
+    order = {n["name"]: i for i, n in enumerate(sorted(nets_, key=lambda n: n["vlan"]))}
+    exv = sorted(({"x": x, "sv": vlan_name(x.get("src_kind", "device"), x["src"], x.get("src_ip")),
+                   "dv": vlan_name(x["dst_kind"], x["dst"], x.get("dst_ip")), "label": _ex_label(x, inv)}
+                  for x in a["exceptions"]),
+                 key=lambda e: (order.get(e["sv"], 99), e["x"].get("src_kind") != "vlan", e["label"].lower()))
+    for e in exv:
+        e["g"] = f"{order.get(e['sv'], 99):02d}{e['sv']}"
+    return render_template("acl.html", a=a, nets=nets_, exv=exv, user_rules=user_rules, portal_rules=portal_rules, want=want,
                            devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
                            custom=custom, adopted_ids=adopted_ids, choices=choices, test=test, types=acl2.TYPES,
                            confirm_left=int(a["confirm_by"] - time.time()) if a.get("confirm_by") else 0)

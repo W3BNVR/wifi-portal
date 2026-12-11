@@ -46,6 +46,11 @@
   .cst.s3 { background:var(--ok); border-color:transparent; color:#fff }
   b.cst { width:auto; min-width:30px; height:22px; padding:0 6px; font-size:12px; cursor:default }
   .lgd { display:flex; flex-wrap:wrap; gap:6px 18px; margin-top:10px; font-size:13px; align-items:center }
+  .exf { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:6px 0 4px }
+  .exf input[type=search] { flex:1; min-width:220px } .exf select { width:auto }
+  .chip { display:inline-flex; gap:5px; align-items:center; padding:5px 10px; border:1px solid var(--line); border-radius:99px; font-size:13px; cursor:pointer }
+  .exi[hidden], .exg[hidden], #exnone[hidden] { display:none !important }
+  .exh { font-size:14px; margin:16px 0 2px; color:var(--mute); text-transform:none }
   .tog.on { background:color-mix(in srgb,var(--ok) 14%,var(--card)); color:var(--ok); border:1px solid color-mix(in srgb,var(--ok) 45%,var(--line)); font-weight:600 }
   .optbtn { display:inline-flex; gap:8px; align-items:center; padding:7px 14px; border-radius:10px; text-decoration:none; font-weight:600;
             color:var(--acc); background:color-mix(in srgb,var(--acc) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
@@ -166,9 +171,25 @@
       <p class="muted">Een regel met een oud IP werkt niet meer voor dat apparaat. Verwijder de regel en maak hem opnieuw aan; de portal zet dan het huidige IP vast.</p>{% endif %}
   </div>
   {% endif %}
-  {% for x in a.exceptions %}
-  <div class="row"><div class="inline">
-    <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
+  {% if exv|length > 3 %}
+  <div class="exf">
+    <input type="search" id="exq" placeholder="Zoek apparaat, IP, poort of opmerking…">
+    <select id="exsv"><option value="">van: alle VLAN's</option>{% for g in exv|map(attribute='sv')|unique %}<option>{{ g }}</option>{% endfor %}</select>
+    <select id="exdv"><option value="">naar: alles</option>{% for g in exv|map(attribute='dv')|unique|sort %}<option>{{ g }}</option>{% endfor %}</select>
+    <label class="chip"><input type="checkbox" data-f="block"> blokkeren</label>
+    <label class="chip"><input type="checkbox" data-f="retour"> retour aan</label>
+    <label class="chip"><input type="checkbox" data-f="log"> gelogd</label>
+    <label class="chip"><input type="checkbox" data-f="vlan"> heel VLAN</label>
+    <span class="muted" id="excnt"></span>
+  </div>
+  {% endif %}
+  {% for grp in exv|groupby('g') %}
+  <div class="exg"><h3 class="exh">Van {{ grp.list[0].sv }} <span class="muted">· {{ grp.list|length }}</span></h3>
+  {% for e in grp.list %}{% set x = e.x %}
+  <div class="row exi" data-sv="{{ e.sv }}" data-dv="{{ e.dv }}" data-block="{{ 1 if x.policy == 'block' else 0 }}"
+       data-retour="{{ 1 if x.retour else 0 }}" data-log="{{ 1 if x.log else 0 }}" data-vlan="{{ 1 if x.src_kind == 'vlan' or x.dst_kind == 'vlan' else 0 }}"
+       data-t="{{ (e.label ~ ' ' ~ (x.src_ip or '') ~ ' ' ~ (x.dst_ip or '') ~ ' ' ~ (x.note or ''))|lower }}"><div class="inline">
+    <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip or '' }}{{ (' → ' if x.src_ip else '') ~ x.dst_ip if x.dst_ip }}</span>
       {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}
       {% if x.policy == 'block' %}<span class="tag" style="color:var(--err)">blokkeren</span>{% endif %}
       {% if x.log %}<a class="tag" href="{{ url_for('acllog_page') }}" title="Treffers staan in het ACL-logboek">gelogd</a>{% endif %}</span>
@@ -199,6 +220,9 @@
   </form>
   </div>
   {% endfor %}
+  </div>
+  {% endfor %}
+  <p class="muted" id="exnone" hidden>Geen uitzonderingen die aan het filter voldoen.</p>
   <details style="margin-top:8px" {{ 'open' if not a.exceptions }}><summary><strong>Uitzondering toevoegen</strong></summary>
   <form method="post" style="display:grid;gap:8px;margin-top:8px">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_ex">
@@ -367,5 +391,33 @@ document.querySelectorAll('.cst[data-k]').forEach(b => {
     b.nextElementSibling.value = b.dataset.k + '=' + st;
   });
 });
+</script>
+<script>
+(function () {
+  const q = document.getElementById('exq'); if (!q) return;
+  const sv = document.getElementById('exsv'), dv = document.getElementById('exdv');
+  const chips = [...document.querySelectorAll('.exf [data-f]')];
+  const run = () => {
+    const s = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0, tot = 0;
+    document.querySelectorAll('.exg').forEach(g => {
+      let vis = 0;
+      g.querySelectorAll('.exi').forEach(r => {
+        tot++;
+        const ok = s.every(w => r.dataset.t.includes(w)) && (!sv.value || r.dataset.sv === sv.value) &&
+          (!dv.value || r.dataset.dv === dv.value) && chips.every(c => !c.checked || r.dataset[c.dataset.f] === '1');
+        r.hidden = !ok; if (ok) vis++;
+      });
+      g.hidden = !vis; n += vis;
+    });
+    document.getElementById('excnt').textContent = n === tot ? '' : n + ' van ' + tot;
+    document.getElementById('exnone').hidden = n > 0;
+    try { localStorage.setItem('acl.exf', JSON.stringify({q: q.value, sv: sv.value, dv: dv.value, c: chips.map(c => c.checked)})); } catch (e) {}
+  };
+  try { const st = JSON.parse(localStorage.getItem('acl.exf') || 'null');
+    if (st) { q.value = st.q || ''; sv.value = st.sv || ''; dv.value = st.dv || ''; chips.forEach((c, i) => c.checked = !!(st.c || [])[i]); } } catch (e) {}
+  [q, sv, dv, ...chips].forEach(el => el.addEventListener('input', run));
+  run();
+})();
 </script>
 {% endblock %}
