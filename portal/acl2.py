@@ -42,7 +42,7 @@ def names(typ, ids, nets_, groups):
     by_grp = {g["groupId"]: g["name"] for g in groups}
     out = []
     for i in ids or []:
-        out.append(by_net.get(i) if typ in (0, 11) else by_grp.get(i, i))
+        out.append(by_net.get(i) or by_grp.get(i, i))
     neg = "niet " if typ in (11, 12, 13, 14, 15) else ""
     return neg + (", ".join(str(x) for x in out) or "—")
 
@@ -146,3 +146,44 @@ def check(src_ip, dst_ip, proto, port, rules, nets_, groups):
         return ("toegestaan" if r.get("policy") == 1 else "geblokkeerd"), r, notes
     notes.append("Geen enkele regel past: de gateway laat het standaard door.")
     return "toegestaan", None, notes
+
+
+def resolve_type(neg, ids, nets_, groups):
+    """Bron/doel-soort afleiden uit de gekozen items: netwerken -> 0, IP-groepen -> 1, IP-poortgroepen -> 2
+    (negatie: 11/12/13). Gemengd kan niet in één Omada-regel."""
+    net_ids = {n["id"] for n in nets_}
+    gtype = {g["groupId"]: g.get("type") for g in groups}
+    kinds = set()
+    for i in ids:
+        if i in net_ids:
+            kinds.add(0)
+        elif i in gtype:
+            kinds.add(2 if gtype[i] == 1 else 1)
+        else:
+            raise X.OmadaError(f"Onbekend netwerk of groep ({i}); ververs de pagina")
+    if len(kinds) != 1:
+        raise X.OmadaError("Kies aan één kant óf netwerken óf groepen (IP-groepen en IP-poortgroepen ook niet door elkaar)")
+    k = kinds.pop()
+    return k + 11 if neg else k
+
+
+def normalize(a, nets_, groups):
+    """Eigen regels met een verkeerde bron/doel-soort (bv. een netwerk als 'IP-groep') rechtzetten."""
+    changed = False
+    for c in a.get("custom", []):
+        r = c["raw"]
+        for tk, ik in (("sourceType", "sourceIds"), ("destinationType", "destinationIds")):
+            if r.get(tk) in (0, 1, 2, 11, 12, 13) and r.get(ik):
+                try:
+                    want = resolve_type(r[tk] in (11, 12, 13), r[ik], nets_, groups)
+                except X.OmadaError:
+                    continue
+                if want != r[tk]:
+                    r[tk] = want
+                    changed = True
+        d = r.get("direction") or {}
+        if (d.get("wanInIds") or d.get("vpnInIds")) and r.get("sourceType") == 0:
+            # binnenkomend verkeer komt nooit van een eigen netwerk: dit is bedoeld als uitgaand (hier -> andere site)
+            r["direction"] = {"lanToWan": True, "lanToLan": False, "wanInIds": [], "vpnInIds": []}
+            changed = True
+    return changed

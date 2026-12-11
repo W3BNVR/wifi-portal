@@ -244,7 +244,8 @@
 {% endif %}
 
 {% macro sel(prefix, typ, cur) %}
-  <select name="{{ prefix }}_type" class="tsel">{% for k, v in types.items() if k in (0, 1, 2, 11, 12, 13) %}<option value="{{ k }}" {{ 'selected' if typ == k }}>{{ v }}</option>{% endfor %}</select>
+  <select name="{{ prefix }}_neg" class="tsel" title="Het soort (netwerk, IP-groep of IP-poortgroep) bepaalt de portal zelf uit wat je kiest">
+    <option value="0" {{ 'selected' if typ not in (11, 12, 13) }}>is een van</option><option value="1" {{ 'selected' if typ in (11, 12, 13) }}>is NIET een van</option></select>
   <select name="{{ prefix }}" multiple size="5" class="msel">
     <optgroup label="Netwerken">{% for o in choices if o.t == 'net' %}<option value="{{ o.id }}" {{ 'selected' if o.id in (cur or []) }}>{{ o.name }}</option>{% endfor %}</optgroup>
     <optgroup label="Groepen">{% for o in choices if o.t == 'grp' %}<option value="{{ o.id }}" {{ 'selected' if o.id in (cur or []) }}>{{ o.name }}</option>{% endfor %}</optgroup>
@@ -256,6 +257,9 @@
     <label class="wide">Naam <input type="text" name="name" value="{{ c.name if c else '' }}" maxlength="200" required></label>
     <label>Actie <select name="policy"><option value="1" {{ 'selected' if r.get('policy', 1) == 1 }}>toestaan</option><option value="0" {{ 'selected' if r.get('policy', 1) == 0 }}>blokkeren</option></select></label>
     <label>Protocol <select name="proto">{% set pr = r.get('protocols') or [256] %}{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if v[0] == pr }}>{{ v[1] }}</option>{% endfor %}</select></label>
+    {% if not c or c.kind == 'site' %}{% set d = r.get('direction') or {} %}
+    <label>Richting <select name="dir"><option value="in" {{ 'selected' if not d.get('lanToWan') }}>binnenkomend: andere site → hier</option>
+      <option value="out" {{ 'selected' if d.get('lanToWan') }}>uitgaand: hier → andere site</option></select></label>{% endif %}
     <label>Status <select name="status"><option value="1" {{ 'selected' if r.get('status', True) }}>aan</option><option value="0" {{ 'selected' if not r.get('status', True) }}>uit</option></select></label>
     <div class="pick"><b>Van</b>{{ sel('src', r.get('sourceType', 1), r.get('sourceIds')) }}</div>
     <div class="pick"><b>Naar</b>{{ sel('dst', r.get('destinationType', 1), r.get('destinationIds')) }}</div>

@@ -1115,6 +1115,17 @@ def _join_notes(xs):
     return "; ".join(seen)[:200]
 
 
+def _site_dir(d, a):
+    """Richting van een site-regel: 'in' = binnenkomend via SD-WAN/WAN, 'out' = van hier naar een andere site."""
+    if d == "out":
+        return {"lanToWan": True, "lanToLan": False, "wanInIds": [], "vpnInIds": []}
+    wan_in = next((r["direction"]["wanInIds"] for r in _acl_osg() + [c["raw"] for c in a.get("custom", [])]
+                   if (r.get("direction") or {}).get("wanInIds")), None)
+    if not wan_in:
+        raise OmadaError("Geen SD-WAN/WAN-poort gevonden om de regel aan te koppelen")
+    return {"lanToWan": False, "lanToLan": False, "wanInIds": wan_in, "vpnInIds": []}
+
+
 def pending_flag(a):
     v = a["versions"][0] if a["versions"] else {}
     return bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted(v.get("allow", [])) or \
@@ -1249,6 +1260,8 @@ def acl_apply(a, reason="toegepast"):
 
     mine = [x for x in existing if str(x.get("description", "")).startswith(PREFIX)]
     want_rules, want_groups = desired_rules(a, nets_) if a["enabled"] else ([], {})
+    import acl2
+    acl2.normalize(a, nets_, _groups())            # verkeerde bron/doel-soort in eigen regels rechtzetten
     want_rules = custom_rules(a) + want_rules      # eigen regels altijd, ook als de VLAN-ACL uit staat
     adopted = {c["orig_id"] for c in a.get("custom", []) if c.get("orig_id")}
     # 1. oude portal-regels weg (eerst: zo is er nooit een moment met een blokkade zonder uitzonderingen)
@@ -1470,11 +1483,10 @@ def acl_page():
                 else:
                     f = request.form
                     def ids(prefix):
-                        typ = int(f.get(prefix + "_type", "1"))
                         vals = [v for v in f.getlist(prefix) if v]
                         if not vals:
                             raise OmadaError("Kies bij " + ("Van" if prefix == "src" else "Naar") + " minstens één netwerk of groep")
-                        return typ, vals
+                        return acl2.resolve_type(f.get(prefix + "_neg") == "1", vals, nets_, groups), vals
                     st, sids = ids("src")
                     dt, dids = ids("dst")
                     proto = f.get("proto", "all")
@@ -1487,15 +1499,12 @@ def acl_page():
                         if not c:
                             raise OmadaError("Regel niet gevonden")
                         c["name"], c["raw"] = name, {**c["raw"], **upd}
+                        if f.get("dir") in ("in", "out"):
+                            c["raw"]["direction"] = _site_dir(f.get("dir"), a)
                     else:
-                        wan_in = next((r["direction"]["wanInIds"] for r in _acl_osg() + [c["raw"] for c in a["custom"]]
-                                       if (r.get("direction") or {}).get("wanInIds")), None)
-                        if not wan_in:
-                            raise OmadaError("Geen SD-WAN/WAN-poort gevonden om de regel aan te koppelen")
                         a["custom"].append({"id": int(time.time() * 1000), "name": name, "kind": "site",
                                             "raw": {**upd, "syslog": False, "stateMode": 0,
-                                                    "direction": {"lanToWan": False, "lanToLan": False,
-                                                                  "wanInIds": wan_in, "vpnInIds": []}}})
+                                                    "direction": _site_dir(f.get("dir", "in"), a)}})
                     a["custom_dirty"] = True
                     flash(f"Regel “{name}” opgeslagen (nog niet toegepast)", "ok")
                 _save_acl(a)
