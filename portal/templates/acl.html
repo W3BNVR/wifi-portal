@@ -158,6 +158,7 @@
   <div class="row"><div class="inline">
     <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
       {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}
+      {% if x.policy == 'block' %}<span class="tag" style="color:var(--err)">blokkeren</span>{% endif %}
       {% if x.log %}<a class="tag" href="{{ url_for('acllog_page') }}" title="Treffers staan in het ACL-logboek">gelogd</a>{% endif %}</span>
     <form method="post" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retour_ex"><input type="hidden" name="id" value="{{ x.id }}">
@@ -173,8 +174,10 @@
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit_ex"><input type="hidden" name="id" value="{{ x.id }}">
     <div class="sides">
       <div><b>Van</b>{{ side('src', "een of meer VLAN's", 'één apparaat', 'vlan' if x.src_kind == 'vlan' else 'device', [x.src|int] if x.src_kind == 'vlan' else [], x.src if x.src_kind != 'vlan' else none, true) }}</div>
-      <div><b>Naar</b>{{ side('dst', "een of meer VLAN's", 'één apparaat', x.dst_kind, [x.dst|int] if x.dst_kind == 'vlan' else [], x.dst if x.dst_kind != 'vlan' else none, true) }}</div>
+      {% if x.dst_kind in ('ip', 'inet') %}<div><b>Naar</b><p class="muted">{{ 'heel internet' if x.dst_kind == 'inet' else x.dst_ip }} (gemaakt vanuit het ACL-logboek; bron hier niet te wijzigen zonder ook het doel te kiezen)</p></div>
+      {% else %}<div><b>Naar</b>{{ side('dst', "een of meer VLAN's", 'één apparaat', x.dst_kind, [x.dst|int] if x.dst_kind == 'vlan' else [], x.dst if x.dst_kind != 'vlan' else none, true) }}</div>{% endif %}
     </div>
+    <label>Actie <select name="policy"><option value="allow">toestaan</option><option value="block" {{ 'selected' if x.policy == 'block' }}>blokkeren</option></select></label>
     <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}" {{ 'selected' if (x.proto or 'all') == k }}>{{ v[1] }}</option>{% endfor %}</select></label>
     <label>Poort(en) <input type="text" name="ports" value="{{ x.ports or '' }}" placeholder="leeg = alle"></label>
     <label class="wide">Opmerking <input type="text" name="note" value="{{ x.note or '' }}" maxlength="200"></label>
@@ -190,6 +193,7 @@
     {{ side('src', "van een of meer VLAN's", 'van één apparaat', 'vlan', [], none, true) }}
     {{ side('dst', "naar een of meer VLAN's", 'naar één apparaat', 'vlan', [], none, true) }}
     <div class="inline">
+      <label>Actie <select name="policy"><option value="allow">toestaan</option><option value="block">blokkeren</option></select></label>
       <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}">{{ v[1] }}</option>{% endfor %}</select></label>
       <label>Poort(en) <input type="text" name="ports" placeholder="leeg = alle, of 443,1883,8000-8010" style="width:220px"></label>
     </div>

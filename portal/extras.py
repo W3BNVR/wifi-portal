@@ -939,6 +939,10 @@ def _ex_label(x, inv=None):
         src = x.get("src_name") or (inv.get(x["src"]) or {}).get("name") or x["src"]
     if x["dst_kind"] == "vlan":
         dst = f"VLAN {x.get('dst_name') or x['dst']}"
+    elif x["dst_kind"] == "inet":
+        dst = "internet"
+    elif x["dst_kind"] == "ip":
+        dst = x.get("dst_name") or x.get("dst_ip") or x["dst"]
     else:
         dst = x.get("dst_name") or (inv.get(x["dst"]) or {}).get("name") or x["dst"]
     p = PROTO.get(x.get("proto") or "all", PROTO["all"])[1]
@@ -1043,7 +1047,7 @@ def acl_optimize(exs, inv=None, live=None, nets_=None):
     inv, live = inv or {}, live or {}
     groups = {}
     for x in exs:
-        groups.setdefault((x["src"], x["dst_kind"], str(x["dst"])), []).append(x)
+        groups.setdefault((x["src"], x["dst_kind"], str(x["dst"]), x.get("policy") or "allow"), []).append(x)
     props = []
     for key, xs in groups.items():
         if len(xs) < 2:
@@ -1149,6 +1153,9 @@ def custom_rules(a):
             for c in a.get("custom", [])]
 
 
+PRIVATE_NETS = [{"ip": "10.0.0.0", "mask": 8}, {"ip": "172.16.0.0", "mask": 12}, {"ip": "192.168.0.0", "mask": 16}]
+
+
 def desired_rules(a, nets_):
     """Bouwt de gewenste portal-regels in volgorde: uitzonderingen, toegestane VLAN-paren, blokkade."""
     by_vlan = {n["vlan"]: n for n in nets_}
@@ -1176,6 +1183,7 @@ def desired_rules(a, nets_):
         ports = (x.get("ports") or "").replace(" ", "")
         src = ("net", sn_["id"]) if src_vlan else ("grp", ip_group(x["src_ip"]))
         stype = 0 if src_vlan else 1
+        wan = False
         if x["dst_kind"] == "vlan":
             n = by_vlan.get(int(x["dst"]))
             if not n:
@@ -1185,14 +1193,22 @@ def desired_rules(a, nets_):
                 dst, dtype = ip_group(str(net.network_address), net.prefixlen, ports), 2
             else:
                 dst, dtype = ("net", n["id"]), 0
+        elif x["dst_kind"] == "inet":           # heel internet = alles behalve privé-adressen
+            dst = f"{PREFIX}privé-netwerken" + (f" :{ports}" if ports else "")
+            groups[dst] = {"name": dst[:64], "type": 1 if ports else 0, "ipList": PRIVATE_NETS,
+                           **({"portType": 0, "portList": ports.split(",")} if ports else {})}
+            dst, dtype, wan = dst[:64], (13 if ports else 12), True
         else:
             if not x.get("dst_ip"):
                 continue
             dst, dtype = ip_group(x["dst_ip"], 32, ports or None), (2 if ports else 1)
-        rules.append({"desc": f"{PREFIX}[{i:02d}] uitz. {_ex_label(x)}"[:512], "policy": 1, "protocols": proto,
+            wan = x["dst_kind"] == "ip" and _client_net(x["dst_ip"], nets_) is None
+        block = x.get("policy") == "block"
+        rules.append({"desc": f"{PREFIX}[{i:02d}] {'blok.' if block else 'uitz.'} {_ex_label(x)}"[:512],
+                      "policy": 0 if block else 1, "protocols": proto,
                       "src": src, "stype": stype, "dst": dst if dtype == 0 else ("grp", dst), "dtype": dtype,
-                      "state": "auto", "log": bool(x.get("log"))})
-        if x.get("retour"):
+                      "state": "auto", "log": bool(x.get("log")), "wan": wan})
+        if x.get("retour") and not block and not wan:
             # retourverkeer: alles van het doel terug naar de bron toestaan, ook verbindingen die het doel zelf
             # opent (bv. de videostroom van een camera over UDP/RTP); poorten aan die kant zijn willekeurig
             if x["dst_kind"] == "vlan":
@@ -1221,8 +1237,7 @@ def desired_rules(a, nets_):
         n = by_vlan.get(int(v))
         if n:
             name = f"{PREFIX}privé-netwerken"
-            groups[name] = {"name": name, "type": 0, "ipList": [{"ip": "10.0.0.0", "mask": 8}, {"ip": "172.16.0.0", "mask": 12},
-                                                                {"ip": "192.168.0.0", "mask": 16}]}
+            groups[name] = {"name": name, "type": 0, "ipList": PRIVATE_NETS}
             rules.append({"desc": f"{PREFIX}{n['name']} → internet dicht", "policy": 0, "protocols": [256],
                           "src": ("net", n["id"]), "stype": 0, "dst": ("grp", name), "dtype": 12, "state": "auto",
                           "wan": True})
@@ -1413,7 +1428,8 @@ def acl_page():
                             continue
                         x = {"id": base + len(made), **_ex_fields(s_, d_), "proto": proto, "ports": ports,
                              "note": request.form.get("note", "")[:200], "retour": request.form.get("retour") == "1",
-                             "log": request.form.get("log") == "1"}
+                             "log": request.form.get("log") == "1",
+                             "policy": "block" if request.form.get("policy") == "block" else "allow"}
                         a["exceptions"].append(x)
                         made.append(x)
                 if not made:
@@ -1435,7 +1451,8 @@ def acl_page():
                 notes, extra = [], []
                 x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
                          note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1",
-                         log=request.form.get("log") == "1")
+                         log=request.form.get("log") == "1",
+                         policy="block" if request.form.get("policy") == "block" else "allow")
                 if request.form.get("src_kind") and request.form.get("dst_kind"):
                     srcs = _ex_side(request.form, "src", sid, nets_, notes, multi=True)
                     dsts = _ex_side(request.form, "dst", sid, nets_, notes, multi=True)
@@ -1449,7 +1466,7 @@ def acl_page():
                     pos = a["exceptions"].index(x) + 1
                     for j, (s_, d_) in enumerate(combos[1:]):   # extra VLAN's: eigen uitzondering, direct eronder
                         y = {"id": base + j, **_ex_fields(s_, d_),
-                             **{k: x.get(k) for k in ("proto", "ports", "note", "retour", "log")}}
+                             **{k: x.get(k) for k in ("proto", "ports", "note", "retour", "log", "policy")}}
                         a["exceptions"].insert(pos + j, y)
                         extra.append(y)
                 _save_acl(a)

@@ -14,6 +14,10 @@
   .flt { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-bottom:10px }
   .flt label { display:grid; gap:3px; font-size:13px }
   .raw { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--mute); white-space:pre-wrap; word-break:break-all }
+  .mini { padding:3px 9px; font-size:12px; border-radius:8px }
+  .mini.ok { background:color-mix(in srgb,var(--ok) 14%,var(--card)); color:var(--ok); border:0 }
+  .mini.err { background:color-mix(in srgb,var(--err) 12%,var(--card)); color:var(--err); border:0 }
+  #mkdlg::backdrop { background:rgba(0,0,0,.35) }
   .stp { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
 </style>
 
@@ -37,9 +41,34 @@
 </section>
 {% endif %}
 
+{% macro hits(rows, n, title, icon, sub) %}
 <section class="card">
-  <h2>{{ ic.i('list', 22) }}Treffers <span class="muted">· {{ total }}{{ ' (de nieuwste 500 getoond)' if total > 500 }}</span></h2>
-  <form method="get" class="flt">
+  <h2>{{ ic.i(icon, 22) }}{{ title }} <span class="muted">· {{ n }}{{ ' (de nieuwste 300 getoond)' if n > 300 }}</span></h2>
+  <p class="muted" style="margin-top:-4px">{{ sub }}</p>
+  {% if rows %}
+  <table class="lt"><tr><th>Tijd</th><th>Uitkomst</th><th>Van</th><th>Naar</th><th>Protocol</th><th>Regel</th><th></th></tr>
+  {% for r in rows %}<tr>
+    <td class="ip">{{ (r.ts * 1000)|ago }}</td>
+    <td><span class="res {{ r.action }}">{{ r.action }}</span></td>
+    <td>{{ r.src_name or r.src }} <span class="ip">{{ r.src if r.src_name }}{{ ' · ' ~ r.src_vlan if r.src_vlan }}</span></td>
+    <td>{{ r.dst_name or r.dst }} <span class="ip">{{ r.dst if r.dst_name }}{{ ' · ' ~ r.dst_vlan if r.dst_vlan }}</span></td>
+    <td>{{ r.proto }}{{ ' ' ~ r.dport if r.dport }}</td>
+    <td class="ip">{{ r.rule }}</td>
+    <td style="white-space:nowrap">
+      {% set d = {'src': r.src, 'dst': r.dst, 'src_name': r.src_name or r.src, 'dst_name': r.dst_name or r.dst, 'src_vlan': r.src_vlan,
+                  'dst_vlan': r.dst_vlan, 'src_mac': r.src_mac, 'dst_mac': r.dst_mac, 'proto': (r.proto or '')|lower, 'port': r.dport or ''} %}
+      {% if r.action != 'toegestaan' %}<button type="button" class="mini ok" onclick='mk({{ d|tojson }}, "allow")' title="Regel maken die dit toestaat">Toestaan</button>{% endif %}
+      {% if r.action != 'geblokkeerd' %}<button type="button" class="mini err" onclick='mk({{ d|tojson }}, "block")' title="Regel maken die dit blokkeert">Blokkeren</button>{% endif %}
+    </td></tr>{% endfor %}</table>
+  {% else %}
+  <p class="muted">Geen treffers in deze periode.</p>
+  {% endif %}
+</section>
+{% endmacro %}
+
+<section class="card">
+  <h2>{{ ic.i('list', 22) }}Treffers <span class="muted">· {{ total }}</span></h2>
+  <form method="get" class="flt" style="margin-bottom:0">
     <label>Zoeken <input type="text" name="q" value="{{ q }}" placeholder="apparaat, IP, VLAN, poort of regel"></label>
     <label>Uitkomst <select name="res"><option value="">alles</option>
       <option value="geblokkeerd" {{ 'selected' if res == 'geblokkeerd' }}>geblokkeerd</option>
@@ -47,19 +76,54 @@
     <label>Periode <select name="h">{% for h, l in [(1, '1 uur'), (24, '24 uur'), (72, '3 dagen'), (168, '7 dagen')] %}<option value="{{ h }}" {{ 'selected' if hours == h }}>{{ l }}</option>{% endfor %}</select></label>
     <button>Filteren</button>
   </form>
-  {% if rows %}
-  <table class="lt"><tr><th>Tijd</th><th>Uitkomst</th><th>Van</th><th>Naar</th><th>Protocol</th><th>Regel</th></tr>
-  {% for r in rows %}<tr>
-    <td class="ip">{{ (r.ts * 1000)|ago }}</td>
-    <td><span class="res {{ r.action }}">{{ r.action }}</span></td>
-    <td>{{ r.src_name or r.src }} <span class="ip">{{ r.src if r.src_name }}{{ ' · ' ~ r.src_vlan if r.src_vlan }}</span></td>
-    <td>{{ r.dst_name or r.dst }} <span class="ip">{{ r.dst if r.dst_name }}{{ ' · ' ~ r.dst_vlan if r.dst_vlan }}</span></td>
-    <td>{{ r.proto }}{{ ' ' ~ r.dport if r.dport }}</td>
-    <td class="ip">{{ r.rule }}</td></tr>{% endfor %}</table>
-  {% else %}
-  <p class="muted">Nog geen treffers in deze periode.{% if not remote.get('enable') %} Zet hieronder eerst Remote logging aan.{% endif %}</p>
-  {% endif %}
+  {% if not total and not remote.get('enable') %}<p class="muted">Zet hieronder eerst Remote logging aan.</p>{% endif %}
 </section>
+{{ hits(lan, nlan, 'LAN', 'router', "Verkeer tussen de VLAN's van deze site.") }}
+{{ hits(wan, nwan, 'WAN', 'link', 'Verkeer van en naar internet en de andere sites (SD-WAN).') }}
+
+<dialog id="mkdlg" class="card" style="max-width:560px;width:92vw;border:1px solid var(--line);padding:18px">
+  <form method="post" style="display:grid;gap:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="mk">
+    <input type="hidden" name="src"><input type="hidden" name="dst"><input type="hidden" name="src_mac"><input type="hidden" name="dst_mac">
+    <h2 id="mkt" style="margin:0">Regel maken</h2>
+    <label>Actie <select name="policy"><option value="allow">toestaan</option><option value="block">blokkeren</option></select></label>
+    <label>Van <select name="src_mode"></select></label>
+    <label>Naar <select name="dst_mode"></select></label>
+    <div class="flt" style="margin:0">
+      <label>Protocol <select name="proto">{% for k, v in proto.items() %}<option value="{{ k }}">{{ v[1] }}</option>{% endfor %}</select></label>
+      <label>Poort(en) <input type="text" name="ports" placeholder="leeg = alle" style="width:150px"></label>
+    </div>
+    <label><input type="checkbox" name="log" value="1" checked> Loggen</label>
+    <p class="muted" id="mkh" style="margin:0"></p>
+    <div class="stp"><button>Regel klaarzetten</button><button type="button" class="ghost" onclick="mkdlg.close()">Annuleren</button>
+      <span class="muted">Komt bij de uitzonderingen op de ACL-pagina; pas na Toepassen actief.</span></div>
+  </form>
+</dialog>
+<script>
+function mk(d, pol) {
+  const f = document.querySelector('#mkdlg form');
+  for (const k of ['src', 'dst', 'src_mac', 'dst_mac']) f[k].value = d[k] || '';
+  f.policy.value = pol;
+  const opt = (s, list) => { s.innerHTML = ''; for (const [v, l] of list) s.add(new Option(l, v)); };
+  const src = [];
+  if (d.src_mac) src.push(['dev', 'dit apparaat: ' + d.src_name]);
+  if (d.src_vlan && d.src_vlan !== 'internet') src.push(['vlan', 'heel VLAN ' + d.src_vlan]);
+  opt(f.src_mode, src);
+  const dst = [];
+  const ext = !d.dst_vlan || d.dst_vlan === 'internet';
+  if (!ext && d.dst_mac) dst.push(['dev', 'dit apparaat: ' + d.dst_name]);
+  if (!ext) dst.push(['vlan', 'heel VLAN ' + d.dst_vlan]);
+  if (ext) { dst.push(['ip', 'alleen ' + d.dst]); if (d.dst_vlan === 'internet') dst.push(['inet', 'heel internet']); }
+  opt(f.dst_mode, dst);
+  f.proto.value = ['tcp', 'udp', 'icmp'].includes(d.proto) ? d.proto : 'all';
+  f.ports.value = (d.proto === 'tcp' || d.proto === 'udp') ? d.port : '';
+  document.getElementById('mkt').textContent = (pol === 'allow' ? 'Toestaan: ' : 'Blokkeren: ') + d.src_name + ' → ' + d.dst_name;
+  document.getElementById('mkh').textContent = !src.length ? 'De bron hoort niet bij deze site (verkeer van buiten); dat kan hier niet, gebruik “Tussen de sites” op de ACL-pagina.' :
+    (pol === 'allow' ? 'Tip: bij een hoge willekeurige poort is dit vaak antwoordverkeer; zet dan liever Retourverkeer aan bij de bestaande uitzondering.' : '');
+  f.querySelector('button').disabled = !src.length;
+  document.getElementById('mkdlg').showModal();
+}
+</script>
 
 <section class="card">
   <h2>{{ ic.i('settings', 22) }}Instellen</h2>

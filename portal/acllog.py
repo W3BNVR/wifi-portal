@@ -196,6 +196,82 @@ def _macnames():
         return {}
 
 
+def _ipmacs():
+    """IP → MAC van bekende apparaten (live eerst, anders het laatst bekende IP uit de inventaris)."""
+    out = {}
+    try:
+        inv = db.devices()
+        for mac, d in inv.items():
+            if d.get("ip"):
+                out[d["ip"]] = mac
+        for c in X.clients():
+            if c.get("ip"):
+                out[c["ip"]] = norm_mac(c["mac"])
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _make_rule(f, c):
+    """Regel maken vanuit een logregel: wordt een uitzondering op de ACL-pagina (nog niet toegepast)."""
+    a = X._load_acl()
+    sid = c["site"]
+    nets_ = X.OMADA.networks(sid)
+    inv = db.devices()
+    notes = []
+
+    def net_of(ip):
+        n = X._client_net(ip or "", nets_)
+        if not n:
+            raise X.OmadaError(f"{ip} hoort bij geen VLAN van deze site")
+        return n
+
+    def dev(mac, ip, side):
+        try:
+            mac = norm_mac(mac or "")
+        except ValueError:
+            mac = ""
+        if not mac or mac not in inv:
+            raise X.OmadaError(f"Apparaat met {ip} is niet bekend in de portal; kies bij {'Van' if side == 'src' else 'Naar'} het hele VLAN")
+        fixed, how = X._ensure_fixed_ip(sid, mac, nets_)
+        notes.append(f"{'bron' if side == 'src' else 'doel'} {fixed} ({how})")
+        return {"kind": "device", "val": mac, "ip": fixed, "name": inv[mac].get("name") or mac}
+
+    sip, dip = f.get("src", ""), f.get("dst", "")
+    if f.get("src_mode") == "vlan":
+        n = net_of(sip)
+        s_ = {"kind": "vlan", "val": n["vlan"], "ip": None, "name": f"VLAN {n['name']}", "net": n}
+    else:
+        s_ = dev(f.get("src_mac"), sip, "src")
+    dm = f.get("dst_mode", "dev")
+    if dm in ("ip", "inet"):
+        d = {"dst_kind": dm, "dst": dip if dm == "ip" else "internet", "dst_name": "internet" if dm == "inet" else dip}
+        if dm == "ip":
+            d["dst_ip"] = dip
+        fields = {k: v for k, v in X._ex_fields(s_, {"kind": "vlan", "val": 0, "ip": None, "name": "", "net": {"name": ""}}).items()
+                  if k.startswith("src")}
+        fields.update(d)
+    else:
+        if dm == "vlan":
+            n = net_of(dip)
+            d_ = {"kind": "vlan", "val": n["vlan"], "ip": None, "name": f"VLAN {n['name']}", "net": n}
+        else:
+            d_ = dev(f.get("dst_mac"), dip, "dst")
+        if X._ex_same(s_, d_, nets_):
+            raise X.OmadaError("Bron en doel zitten in hetzelfde VLAN; dat verkeer gaat niet langs de gateway")
+        fields = X._ex_fields(s_, d_)
+    proto = f.get("proto") if f.get("proto") in X.PROTO else "all"
+    ports = X._check_ports(proto, f.get("ports", "")) if proto in ("tcp", "udp", "tcpudp") else ""
+    x = {"id": int(time.time() * 1000), **fields, "proto": proto, "ports": ports,
+         "note": (f.get("note") or "uit het ACL-logboek")[:200], "retour": False,
+         "log": f.get("log") == "1", "policy": "block" if f.get("policy") == "block" else "allow"}
+    a["exceptions"].append(x)
+    X._save_acl(a)
+    db.log(None, "acl", f"Regel gemaakt vanuit het ACL-logboek: {'blokkeren' if x['policy'] == 'block' else 'toestaan'} "
+                        f"{X._ex_label(x)}", "portal")
+    return x, notes
+
+
 def _vlan_of(ip, nets_):
     try:
         n = X._client_net(ip, nets_)
@@ -225,6 +301,15 @@ def acllog_page():
                 flash(f"Remote logging van de site staat nu op {host}:{PORT}.", "ok")
             except Exception as e:  # noqa: BLE001
                 flash(f"Remote logging instellen mislukt: {e}", "err")
+        elif act == "mk":
+            try:
+                x, notes = _make_rule(f, c)
+                flash(f"Regel klaargezet: {'blokkeren' if x['policy'] == 'block' else 'toestaan'} {X._ex_label(x)}"
+                      f"{' — ' + '; '.join(notes) if notes else ''}. Nog niet op de gateway: klik op de ACL-pagina op "
+                      "Toepassen.", "ok")
+            except Exception as e:  # noqa: BLE001
+                flash(f"Regel maken mislukt: {e}", "err")
+            return redirect(request.referrer or url_for("acllog_page"))
         elif act == "clear":
             with db._lock, X._sigdb() as conn:
                 conn.execute("DELETE FROM acllog")
@@ -244,6 +329,7 @@ def acllog_page():
         rows = [dict(r) for r in conn.execute(sql + " ORDER BY id DESC LIMIT 3000", args)]
         raw = [dict(r) for r in conn.execute("SELECT * FROM acllog_raw ORDER BY ts DESC LIMIT 5")]
     macname = _macnames()
+    ipmac = _ipmacs()
     try:
         import acl2
         rules_, groups_ = X._acl_osg(), X._groups()
@@ -274,6 +360,13 @@ def acllog_page():
                     cache[k] = ""
             r["rule"] = cache[k] or r["rule"]
         r["src_vlan"], r["dst_vlan"] = _vlan_of(r["src"] or "", nets_), _vlan_of(r["dst"] or "", nets_)
+        try:
+            sm = norm_mac(r.get("iface") or "")
+        except ValueError:
+            sm = ""
+        r["src_mac"] = sm if sm in macname else ipmac.get(r["src"], "")
+        r["dst_mac"] = ipmac.get(r["dst"], "")
+        r["wan"] = not (r["src_vlan"] and r["dst_vlan"]) or "internet" in (r["src_vlan"], r["dst_vlan"])
     if q:
         ql = q.lower()
         rows = [r for r in rows if any(ql in str(r.get(k) or "").lower()
@@ -286,7 +379,9 @@ def acllog_page():
     top = sorted(top.items(), key=lambda kv: -kv[1])[:10]
     cnt = {"toegestaan": sum(r["action"] == "toegestaan" for r in rows),
            "geblokkeerd": sum(r["action"] == "geblokkeerd" for r in rows)}
-    return render_template("acllog.html", rows=rows[:500], total=len(rows), top=top, cnt=cnt, q=q, res=res, hours=hours,
+    lan = [r for r in rows if not r["wan"]]
+    wan = [r for r in rows if r["wan"]]
+    return render_template("acllog.html", lan=lan[:300], wan=wan[:300], nlan=len(lan), nwan=len(wan), total=len(rows), top=top, cnt=cnt, q=q, res=res, hours=hours,
                            state=STATE, port=PORT, remote=_remote(), raw=raw,
                            block=c.get("acllog_block", True), allow=c.get("acllog_allow", False),
-                           host=c.get("acllog_host") or "10.0.0.2")
+                           host=c.get("acllog_host") or "10.0.0.2", proto=X.PROTO)
