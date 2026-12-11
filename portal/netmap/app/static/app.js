@@ -493,30 +493,45 @@ function renderChips() {
     render(true);
   });
 }
+let collapsedSecs;
+try { collapsedSecs = new Set(JSON.parse(localStorage.getItem("netmap.collapsed") || "[]")); } catch { collapsedSecs = new Set(); }
+// inklapbaar blok in het detailpaneel; de stand wordt onthouden (per blok)
+const sec = (key, title, meta, body) => `<details class="sec" data-k="${esc(key)}" ${collapsedSecs.has(key) ? "" : "open"}>
+  <summary><h4>${title}</h4>${meta ? `<span class="secmeta">${meta}</span>` : ""}</summary>${body}</details>`;
 function renderSummary() {
   const s = snap;
-  let html = `<p class="muted">Klik op een apparaat, client of VPN voor details; het pad naar internet licht dan op. Slepen = verschuiven, scrollen = zoomen.</p>
-    <h4>Deze scan</h4><div class="kv"><div>Tijdstip</div><div>${fmtTs(s.ts)} (${esc(s.trigger || "")})</div>
-    <div>Controller</div><div>${esc(s.controller?.name)} ${esc(s.controller?.version || "")}</div><div>Duur</div><div>${s.duration}s</div></div>`;
+  let html = `<p class="muted">Klik op een apparaat, client of VPN voor details; het pad naar internet licht dan op. Slepen = verschuiven, scrollen = zoomen.</p>`;
+  html += sec("scan", "Deze scan", esc(fmtTs(s.ts)), `<div class="kv"><div>Tijdstip</div><div>${fmtTs(s.ts)} (${esc(s.trigger || "")})</div>
+    <div>Controller</div><div>${esc(s.controller?.name)} ${esc(s.controller?.version || "")}</div><div>Duur</div><div>${s.duration}s</div></div>`);
   for (const site of s.sites) {
     const on = site.clients.filter(c => c.online).length;
-    html += `<h4>${esc(site.name)}</h4><div class="kv"><div>Apparaten</div><div>${site.devices.length}</div><div>Clients</div><div>${on} online · ${site.clients.length - on} offline</div>
-      <div>VLANs</div><div>${site.networks.length}</div><div>WAN</div><div>${site.wan.map(w => `${esc(w.name)} <span class="pill ${w.internet ? "ok" : "bad"}">${w.internet ? "internet" : "geen internet"}</span>`).join(" ") || "-"}</div></div>`;
+    const wanOk = site.wan.length && site.wan.some(w => w.internet), wanBad = site.wan.some(w => !w.internet);
+    const meta = `${on} online <span class="pill ${wanOk ? (wanBad ? "warn" : "ok") : "bad"}">${wanOk ? (wanBad ? "WAN deels" : "internet") : "geen internet"}</span>`;
+    html += sec("site:" + site.name, esc(site.name), meta, `<div class="kv"><div>Apparaten</div><div>${site.devices.length}</div><div>Clients</div><div>${on} online · ${site.clients.length - on} offline</div>
+      <div>VLANs</div><div>${site.networks.length}</div><div>WAN</div><div>${site.wan.map(w => `${esc(w.name)} <span class="pill ${w.internet ? "ok" : "bad"}">${w.internet ? "internet" : "geen internet"}</span>`).join(" ") || "-"}</div></div>`);
   }
   const ts = [...(s.tunnels || []), ...(s.remote_sites || []).map(r => ({...r, kind: "remote"}))];
   if (ts.length) {
-    html += `<h4>VPN / SD-WAN</h4><ul class="list">`;
+    let body = `<ul class="list">`;
     for (const t of ts) {
       const lbl = t.kind === "remote" ? (t.up ? "bereikbaar" : t.up === false ? "onbereikbaar" : "?") : t.kind === "sdwan" ? "SD-WAN" : `${t.proto} · ${t.enabled ? (t.up === false ? "down" : "aan") : "uit"}`;
-      if (t.kind === "sdwan") { html += `<li><b>${esc(t.name)}</b> <span class="pill ${t.up === false ? "bad" : "ok"}">SD-WAN</span><small>${(t.members || []).map(m => `${esc(m.site_name)} (${m.role}${m.online ? "" : ", offline"})`).join(" ↔ ")}</small></li>`; continue; }
+      if (t.kind === "sdwan") { body += `<li><b>${esc(t.name)}</b> <span class="pill ${t.up === false ? "bad" : "ok"}">SD-WAN</span><small>${(t.members || []).map(m => `${esc(m.site_name)} (${m.role}${m.online ? "" : ", offline"})`).join(" ↔ ")}</small></li>`; continue; }
       if (t.kind === "s2s" && t.remote_site) { const rs = snap.sites.find(x => x.id === t.remote_site); const ls = snap.sites.find(x => x.id === t.site);
-        html += `<li><b>${esc(t.name)}</b> <span class="pill ${t.enabled ? "ok" : ""}">${esc(t.proto)} · ${t.enabled ? "aan" : "uit"}</span><small>${esc(ls?.name)} → ${esc(rs?.name)}${t.remote_by === "naam" ? " (op naam)" : ""}</small></li>`; continue; }
-      html += `<li data-id="${esc(t.id || "remote:" + t.name)}"><b>${esc(t.name)}</b> <span class="pill ${t.enabled || t.up ? "ok" : ""}">${esc(lbl)}</span><small>${esc({c2s: "VPN-server (client-to-site)", "c2s-client": "VPN-client", s2s: "site-to-site", sdwan: "SD-WAN-groep", remote: "externe locatie"}[t.kind] || "")}</small></li>`;
+        body += `<li><b>${esc(t.name)}</b> <span class="pill ${t.enabled ? "ok" : ""}">${esc(t.proto)} · ${t.enabled ? "aan" : "uit"}</span><small>${esc(ls?.name)} → ${esc(rs?.name)}${t.remote_by === "naam" ? " (op naam)" : ""}</small></li>`; continue; }
+      body += `<li data-id="${esc(t.id || "remote:" + t.name)}"><b>${esc(t.name)}</b> <span class="pill ${t.enabled || t.up ? "ok" : ""}">${esc(lbl)}</span><small>${esc({c2s: "VPN-server (client-to-site)", "c2s-client": "VPN-client", s2s: "site-to-site", sdwan: "SD-WAN-groep", remote: "externe locatie"}[t.kind] || "")}</small></li>`;
     }
-    html += `</ul>`;
+    body += `</ul>`;
+    const down = ts.filter(t => t.up === false || (t.kind !== "remote" && t.kind !== "sdwan" && !t.enabled)).length;
+    html += sec("vpn", "VPN / SD-WAN", `${ts.length}${down ? ` · <span class="pill">${down} uit/down</span>` : ""}`, body);
   }
+  html += `<p class="muted secall"><a href="#" data-sec="close">alles inklappen</a> · <a href="#" data-sec="open">alles uitklappen</a></p>`;
   $("#summary").innerHTML = html;
   $("#summary").querySelectorAll("li[data-id]").forEach(l => l.onclick = () => focusId(l.dataset.id));
+  const save = () => { try { localStorage.setItem("netmap.collapsed", JSON.stringify([...collapsedSecs])); } catch { /* geen opslag */ } };
+  $("#summary").querySelectorAll("details.sec").forEach(d => d.addEventListener("toggle", () => {
+    d.open ? collapsedSecs.delete(d.dataset.k) : collapsedSecs.add(d.dataset.k); save(); }));
+  $("#summary").querySelectorAll("[data-sec]").forEach(a => a.onclick = e => { e.preventDefault();
+    $("#summary").querySelectorAll("details.sec").forEach(d => { d.open = a.dataset.sec === "open"; }); });
 }
 function showDetails(id) {
   const n = model.nodes[id]; if (!n) return;
