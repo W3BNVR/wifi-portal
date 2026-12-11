@@ -255,10 +255,21 @@ def acllog_page():
         r["dst_name"] = names.get(r["dst"], "")
         if acl2 and r.get("src") and r.get("dst"):          # welke regel dit was: zelf uitrekenen
             k = (r["src"], r["dst"], r["proto"], r["dport"])
+            k = k + (r["action"],)
             if k not in cache:
                 try:
-                    _res, rule, _n = acl2.check(r["src"], r["dst"], (r["proto"] or "").lower(), r["dport"], rules_, nets_, groups_)
-                    cache[k] = (rule or {}).get("description", "")
+                    pol = 0 if r["action"] == "geblokkeerd" else 1 if r["action"] == "toegestaan" else None
+                    proto_ = (r["proto"] or "").lower()
+                    _res, rule, _n = acl2.check(r["src"], r["dst"], proto_, r["dport"], rules_, nets_, groups_,
+                                                policy=pol, any_state=True)
+                    name = (rule or {}).get("description", "")
+                    if rule and pol == 0:
+                        new_res, _r2, _n2 = acl2.check(r["src"], r["dst"], proto_, r["dport"], rules_, nets_, groups_)
+                        if new_res in ("toegestaan", "zelfde VLAN"):
+                            # een nieuwe verbinding zou mogen: dit is antwoord- of nakomend verkeer buiten een
+                            # bekende verbinding (status 'ongeldig'), vaak na een time-out of een herstart
+                            name += " · ongeldige status (antwoord buiten verbinding)"
+                    cache[k] = name
                 except Exception:  # noqa: BLE001
                     cache[k] = ""
             r["rule"] = cache[k] or r["rule"]

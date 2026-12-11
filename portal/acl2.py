@@ -101,7 +101,7 @@ def _match(ip, port, typ, ids, nets_, groups):
     return (not hit) if typ in (11, 12, 13) else hit
 
 
-def check(src_ip, dst_ip, proto, port, rules, nets_, groups):
+def check(src_ip, dst_ip, proto, port, rules, nets_, groups, policy=None, any_state=False):
     """Volgt de regels op de gateway in volgorde voor een NIEUWE verbinding van src naar dst.
     Geeft (uitkomst, regel, uitleg[]) terug; uitkomst = 'toegestaan' / 'geblokkeerd' / 'zelfde VLAN' / 'onzeker'."""
     sn, dn = X._client_net(src_ip, nets_), X._client_net(dst_ip, nets_) if dst_ip else None
@@ -132,7 +132,9 @@ def check(src_ip, dst_ip, proto, port, rules, nets_, groups):
         protos = r.get("protocols") or [256]
         if 256 not in protos and (pnum is None or pnum not in protos):
             continue
-        if r.get("stateMode") == 1 and not (r.get("states") or {}).get("stateNew"):
+        if policy is not None and r.get("policy") != policy:
+            continue
+        if not any_state and r.get("stateMode") == 1 and not (r.get("states") or {}).get("stateNew"):
             continue
         ms = _match(src_ip, None, r.get("sourceType"), r.get("sourceIds"), nets_, groups)
         md = _match(dst_ip, port, r.get("destinationType"), r.get("destinationIds"), nets_, groups) \
