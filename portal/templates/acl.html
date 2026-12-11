@@ -118,7 +118,7 @@
         {% for d in nets %}
           {% if s.vlan == d.vlan %}<td class="self">—</td>
           {% else %}{% set k = s.vlan ~ '>' ~ d.vlan %}
-          {% set st = (3 if k in (a.retour or []) else 2 if k in (a.invalid or []) else 1) if k in a.allow else 0 %}
+          {% set st = (3 if k in (a.retour or []) else 1) if k in a.allow else 0 %}
           <td><button type="button" class="cst s{{ st }}" data-k="{{ k }}" data-s="{{ s.name }}" data-d="{{ d.name }}">{{ ['', '✓', '✓↩', '⇄'][st] }}</button>
             <input type="hidden" name="cell" value="{{ k }}={{ st }}"></td>
           {% endif %}
@@ -127,7 +127,6 @@
       {% endfor %}
     </table></div>
     <div class="lgd"><span><b class="cst s1">✓</b> rij mag verbindingen starten naar kolom; antwoorden komen terug</span>
-      <span><b class="cst s2">✓↩</b> ook antwoorden die de gateway “ongeldig” vindt (na een time-out of herstart)</span>
       <span><b class="cst s3">⇄</b> kolom mag ook zelf verbindingen terug openen (o.a. Sonos, camerabeelden)</span>
       <span class="muted">Klik op een vakje om door de standen te gaan.</span></div>
     <div style="margin-top:8px"><button>Matrix opslaan</button> <span class="muted">Opslaan past nog niets toe op de gateway.</span></div>
@@ -358,12 +357,12 @@ setTimeout(()=>fetch('{{ url_for('acl_confirm') }}', {method:'POST', body:new UR
 document.querySelectorAll('.cst[data-k]').forEach(b => {
   const tip = st => [b.dataset.s + ' → ' + b.dataset.d + ': dicht',
     b.dataset.s + ' mag verbindingen starten naar ' + b.dataset.d,
-    'idem, en ook “ongeldige” antwoorden van ' + b.dataset.d + ' komen terug',
+    '',
     'tweerichting: ' + b.dataset.d + ' mag ook zelf verbindingen openen naar ' + b.dataset.s][st];
   let st = +b.nextElementSibling.value.split('=')[1];
   b.title = tip(st);
   b.addEventListener('click', () => {
-    st = (st + 1) % 4;
+    st = {0: 1, 1: 3, 3: 0}[st] ?? 0;
     b.className = 'cst s' + st; b.textContent = ['', '✓', '✓↩', '⇄'][st]; b.title = tip(st);
     b.nextElementSibling.value = b.dataset.k + '=' + st;
   });

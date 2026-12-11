@@ -913,7 +913,7 @@ def _load_acl():
     a.setdefault("allow", [])          # ["25>50", ...] = VLAN 25 mag verbindingen starten naar VLAN 50
     a.setdefault("exceptions", [])     # zie acl_add_exception
     a.setdefault("retour", [])         # ["25>40", ...] = ⇄: bij toegestaan 25 → 40 mag 40 ook zelf terug naar 25
-    a.setdefault("invalid", [])        # ["25>40", ...] = ✓↩: ook antwoorden met ongeldige status van 40 terug naar 25
+    a["invalid"] = []                  # vroeger ✓↩; vervallen: de blokkade laat 'ongeldige' pakketten nu altijd door
     a.setdefault("no_wan", [])         # [40, ...] = VLAN 40 mag niet naar internet
     a.setdefault("custom", [])         # eigen / overgenomen Omada-regels (ook site-naar-site), zie acl2.py
     a.setdefault("versions", [])       # toegepaste versies (voor terugzetten)
@@ -1235,12 +1235,6 @@ def desired_rules(a, nets_):
                 rules.append({"desc": f"{PREFIX}{by_vlan[d]['name']} → {by_vlan[s]['name']} retour", "policy": 1,
                               "protocols": [256], "src": ("net", by_vlan[d]["id"]), "stype": 0,
                               "dst": ("net", by_vlan[s]["id"]), "dtype": 0, "state": "auto"})
-            elif pair in (a.get("invalid") or []) and f"{d}>{s}" not in a["allow"]:
-                # ✓↩: antwoorden die de gateway als 'ongeldig' ziet (verbinding vergeten na time-out/herstart)
-                # toch terug laten; nieuwe verbindingen van het doel blijven dicht
-                rules.append({"desc": f"{PREFIX}{by_vlan[d]['name']} → {by_vlan[s]['name']} antwoorden (ook ongeldig)",
-                              "policy": 1, "protocols": [256], "src": ("net", by_vlan[d]["id"]), "stype": 0,
-                              "dst": ("net", by_vlan[s]["id"]), "dtype": 0, "state": "reply"})
     # blokkade: per VLAN één regel naar alle andere VLAN's (Omada staat niet toe dat bron en doel
     # hetzelfde netwerk bevatten); alleen nieuwe verbindingen, zodat antwoorden altijd terugkomen
     for n in nets_:
@@ -1278,7 +1272,9 @@ def _rule_body(r, gid):
          "direction": ({"lanToWan": True, "lanToLan": False, "wanInIds": [], "vpnInIds": []} if r.get("wan") else
                        {"lanToWan": False, "lanToLan": True, "wanInIds": [], "vpnInIds": []})}
     if r["state"] == "new":
-        b.update(stateMode=1, states={"stateNew": True, "established": False, "related": False, "invalid": True})
+        # alleen nieuwe verbindingen; 'ongeldige' pakketten (bv. antwoorden op een verbinding die de gateway na
+        # Toepassen of een herstart vergeten is) gaan door: daarmee kan niemand een verbinding openen
+        b.update(stateMode=1, states={"stateNew": True, "established": False, "related": False, "invalid": False})
     elif r["state"] == "reply":
         b.update(stateMode=1, states={"stateNew": False, "established": True, "related": True, "invalid": True})
     else:
@@ -1429,14 +1425,14 @@ def acl_page():
             nets_ = OMADA.networks(sid)
             if act == "matrix":
                 vl = {n["vlan"] for n in nets_}
-                cells = {}                      # vakje: 0 dicht, 1 ✓, 2 ✓↩ (ook ongeldige antwoorden), 3 ⇄
+                cells = {}                      # vakje: 0 dicht, 1 ✓, 3 ⇄
                 for c_ in request.form.getlist("cell"):
                     p, _, st = c_.partition("=")
                     if ">" in p and st.isdigit() and all(v.isdigit() and int(v) in vl for v in p.split(">")) \
                             and p.split(">")[0] != p.split(">")[1]:
                         cells[p] = int(st)
                 a["allow"] = sorted(p for p, st in cells.items() if st >= 1)
-                a["invalid"] = sorted(p for p, st in cells.items() if st == 2)
+                a["invalid"] = []                # ✓↩ is niet meer nodig: de blokkade laat 'ongeldig' altijd door
                 wan_ok = {int(v) for v in request.form.getlist("wan") if v.isdigit()}
                 a["no_wan"] = sorted(v for v in vl if v not in wan_ok)
                 a["retour"] = sorted(p for p, st in cells.items() if st == 3)
