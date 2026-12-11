@@ -536,9 +536,13 @@ class Collector:
         except Exception as e:
             log.exception("blootstelling")
             errors.append(f"Blootstelling: {e!r}")
+        try:  # verbindingen (SD-WAN, sites) los van de analyse: een fout daar mag de kaart niet leeg laten
+            snap["links"] = insight.links(snap, snap.get("probe"))
+        except Exception as e:
+            log.exception("verbindingen")
+            errors.append(f"Verbindingen: {e!r}")
         try:
             snap["findings"] = policy.findings(snap)
-            snap["links"] = insight.links(snap, snap.get("probe"))
             order = {"alert": 0, "warn": 1, "info": 2}
             snap["findings"] = sorted(snap["findings"] + insight.findings(snap), key=lambda f: (order[f["sev"]], f["kind"], f["site"]))
         except Exception as e:  # analyse mag de scan nooit laten mislukken

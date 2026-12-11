@@ -150,7 +150,7 @@ def read_portal_acl(db_path):
     except (OSError, ValueError):
         return None
     return {"enabled": a.get("enabled"), "allow": a.get("allow") or [], "applied": a.get("applied"),
-            "exceptions": [{k: e.get(k) for k in ("id", "src", "src_ip", "src_name", "dst_kind", "dst", "dst_ip", "dst_name",
+            "exceptions": [{k: e.get(k) for k in ("id", "src_kind", "src", "src_ip", "src_name", "dst_kind", "dst", "dst_ip", "dst_name",
                                                    "proto", "ports", "note")} for e in a.get("exceptions") or []]}
 
 
@@ -293,7 +293,8 @@ def findings(snap):
             macs = {x["mac"]: x for x in everyone}
             for e in portal["exceptions"]:
                 for role in ("src", "dst"):
-                    mac = norm_mac(e.get(role) or "") if role == "src" or e.get("dst_kind") == "device" else None
+                    kind = e.get("src_kind", "device") if role == "src" else e.get("dst_kind")
+                    mac = norm_mac(str(e.get(role) or "")) if kind == "device" else None   # VLAN als bron/doel: geen MAC
                     if mac and mac in macs and e.get(f"{role}_ip") and macs[mac].get("ip") and macs[mac]["ip"] != e[f"{role}_ip"]:
                         add("alert", "acl", sn, f"Portal-uitzondering met oud IP: {e.get(role + '_name')}",
                             f"De regel '{e.get('src_name')} → {e.get('dst_name')}' gebruikt {e[role + '_ip']}, maar het apparaat heeft nu {macs[mac]['ip']}. "
