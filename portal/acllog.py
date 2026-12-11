@@ -36,9 +36,40 @@ KV = re.compile(r"\b(SRC|DST|PROTO|SPT|DPT|IN|OUT|TYPE)=(\S*)")
 IP = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
+ACLKV = re.compile(r"\[ACL\](.*)$")
+
+
+def _parse_omada(msg):
+    """Omada-gateway (ER-serie): '... firewall<5>: [ACL]GATEWAY=..,DESC=..,ACTION=Block,SRC_MAC=..,DST_MAC=..,
+    SRC=10.0.50.2,DST=10.0.0.100,PROTO=TCP,Sport=43606,Dport=60128'."""
+    m = ACLKV.search(msg)
+    if not m:
+        return None
+    kv = {}
+    for part in m.group(1).strip().split(","):
+        k, _, v = part.partition("=")
+        kv[k.strip().upper()] = v.strip()
+    if not (kv.get("SRC") and kv.get("DST")):
+        return None
+    act = kv.get("ACTION", "").lower()
+    def num(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+    return {"action": "geblokkeerd" if act in ("block", "deny", "drop", "reject") else
+                      ("toegestaan" if act in ("permit", "allow", "accept", "pass") else act or "?"),
+            "rule": f"#{kv['DESC']}" if kv.get("DESC") else "", "proto": kv.get("PROTO", "").upper(),
+            "src": kv["SRC"], "sport": num(kv.get("SPORT")), "dst": kv["DST"], "dport": num(kv.get("DPORT")),
+            "iface": kv.get("SRC_MAC", "")}
+
+
 def parse(msg):
     """Logregel → dict, of None als het geen ACL-treffer lijkt. Ondersteunt de kernel/iptables-vorm
     (SRC= DST= PROTO= SPT= DPT=) en valt anders terug op de eerste twee IP-adressen."""
+    om = _parse_omada(msg)
+    if om:
+        return om
     low = msg.lower()
     if "ap mac=" in low:                    # verkeerslog van een AP (client-log), geen ACL-treffer
         return None
@@ -156,6 +187,15 @@ def _names():
     return out
 
 
+def _macnames():
+    try:
+        inv = db.devices()
+        live = {norm_mac(c["mac"]): c for c in X.clients()}
+        return {m: X.dev_name(m, live.get(m), inv) for m in inv}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def _vlan_of(ip, nets_):
     try:
         n = X._client_net(ip, nets_)
@@ -203,8 +243,25 @@ def acllog_page():
     with X._sigdb() as conn:
         rows = [dict(r) for r in conn.execute(sql + " ORDER BY id DESC LIMIT 3000", args)]
         raw = [dict(r) for r in conn.execute("SELECT * FROM acllog_raw ORDER BY ts DESC LIMIT 5")]
+    macname = _macnames()
+    try:
+        import acl2
+        rules_, groups_ = X._acl_osg(), X._groups()
+    except Exception:  # noqa: BLE001
+        acl2 = rules_ = groups_ = None
+    cache = {}
     for r in rows:
-        r["src_name"], r["dst_name"] = names.get(r["src"], ""), names.get(r["dst"], "")
+        r["src_name"] = macname.get((r.get("iface") or "").upper().replace(":", "-")) or names.get(r["src"], "")
+        r["dst_name"] = names.get(r["dst"], "")
+        if acl2 and r.get("src") and r.get("dst"):          # welke regel dit was: zelf uitrekenen
+            k = (r["src"], r["dst"], r["proto"], r["dport"])
+            if k not in cache:
+                try:
+                    _res, rule, _n = acl2.check(r["src"], r["dst"], (r["proto"] or "").lower(), r["dport"], rules_, nets_, groups_)
+                    cache[k] = (rule or {}).get("description", "")
+                except Exception:  # noqa: BLE001
+                    cache[k] = ""
+            r["rule"] = cache[k] or r["rule"]
         r["src_vlan"], r["dst_vlan"] = _vlan_of(r["src"] or "", nets_), _vlan_of(r["dst"] or "", nets_)
     if q:
         ql = q.lower()
