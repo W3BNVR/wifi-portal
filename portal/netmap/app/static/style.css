@@ -165,3 +165,11 @@ details.sec[open]>summary::before{transform:rotate(90deg)}
 details.sec[open]>summary .secmeta{display:none}
 .secmeta{font-size:12px;color:var(--mu);white-space:nowrap}
 .secall{font-size:12px;margin-top:10px}.secall a{color:inherit}
+
+/* zijpaneel inklapbaar */
+#panel-handle{position:absolute;top:50%;right:var(--panel-w,360px);transform:translateY(-50%);z-index:5;width:18px;height:56px;padding:0;
+  border:1px solid #323946;border-right:0;border-radius:8px 0 0 8px;background:#1b212c;color:#c7cdd8;font-size:16px;line-height:1;cursor:pointer}
+#panel-handle:hover{background:#252d3b}
+body.panel-off #panel{display:none}
+body.panel-off #panel-handle{right:0}
+body.panel-off #panel-btn{opacity:.7}

@@ -10,6 +10,9 @@ services:
       - target: 8080
         published: "8098"
         protocol: tcp
+      - target: 5514
+        published: "5514"
+        protocol: udp
     environment:
       TZ: Europe/Amsterdam
       OMADA_URL: https://IP-VAN-JE-OMADA-CONTROLLER:8043
@@ -82,6 +85,9 @@ services:
       ports:
         - container: "8080"
           description: { en_us: "Web UI" }
+        - container: "5514"
+          protocol: udp
+          description: { en_us: "Syslog from the gateway (ACL log)" }
       volumes:
         - container: /data
           description: { en_us: "Settings, database, API token" }

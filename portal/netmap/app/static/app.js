@@ -698,4 +698,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (!snapList[0]) { const st = await refreshStatus(); if (st.running) sync(); }
   setInterval(refreshStatus, 60000);
   window.addEventListener("resize", () => snap && fit());
+  // zijpaneel in-/uitklappen (stand onthouden); de kaart krijgt dan de volle breedte
+  const setPanel = off => {
+    document.body.classList.toggle("panel-off", off);
+    const h = $("#panel-handle"); if (h) h.textContent = off ? "‹" : "›";
+    const pw = $("#panel")?.getBoundingClientRect().width; if (!off && pw) document.body.style.setProperty("--panel-w", pw + "px");
+    try { localStorage.setItem("netmap.panelOff", off ? "1" : "0"); } catch { /* geen opslag */ }
+  };
+  let panelOff = false; try { panelOff = localStorage.getItem("netmap.panelOff") === "1"; } catch { /* geen opslag */ }
+  setPanel(panelOff);
+  const togglePanel = () => { panelOff = !document.body.classList.contains("panel-off"); setPanel(panelOff); if (snap) fit(); };
+  $("#panel-btn") && ($("#panel-btn").onclick = togglePanel);
+  $("#panel-handle") && ($("#panel-handle").onclick = togglePanel);
 });

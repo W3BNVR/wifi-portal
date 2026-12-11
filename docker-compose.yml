@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     ports:
       - "8098:8080"
+      - "5514:5514/udp"   # syslog van de gateway (ACL-logboek)
     env_file: .env            # zie .env.example
     environment:
       DOCKER_API: http://wifi-portal-docker-proxy:2375   # NetMap: containers op de kaart (via de proxy hieronder)

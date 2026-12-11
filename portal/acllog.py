@@ -1,0 +1,215 @@
+"""ACL-logboek: de gateway stuurt per ACL-treffer een syslog-regel; de portal ontvangt die (UDP, standaard poort
+5514), haalt bron/doel/poort/uitkomst eruit en toont ze op een eigen pagina.
+
+Instellen: op de pagina 'ACL-logboek' zet de portal Remote Logging van de site op dit adres; welke regels loggen
+bepaal je daar ook (blokkeerregels standaard aan, toestaan-regels optioneel). De container moet de UDP-poort
+doorgeven (ZimaOS: poort 5514/UDP toevoegen aan de app).
+"""
+import ipaddress
+import os
+import re
+import socket
+import threading
+import time
+
+from flask import flash, redirect, render_template, request, url_for
+
+import app as A
+import db
+import extras as X
+from omada import norm_mac
+
+app = A.app
+PORT = int(os.environ.get("ACL_SYSLOG_PORT", "5514"))
+KEEP_DAYS = 7
+STATE = {"listening": False, "error": "", "last": None, "count": 0, "other": 0}
+
+with X._sigdb() as _c:
+    _c.executescript("""
+    CREATE TABLE IF NOT EXISTS acllog (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, action TEXT, rule TEXT,
+        proto TEXT, src TEXT, sport INTEGER, dst TEXT, dport INTEGER, iface TEXT, raw TEXT);
+    CREATE INDEX IF NOT EXISTS acllog_ts ON acllog(ts);
+    CREATE TABLE IF NOT EXISTS acllog_raw (ts INTEGER, raw TEXT);
+    """)
+
+KV = re.compile(r"\b(SRC|DST|PROTO|SPT|DPT|IN|OUT|TYPE)=(\S*)")
+IP = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+
+
+def parse(msg):
+    """Logregel → dict, of None als het geen ACL-treffer lijkt. Ondersteunt de kernel/iptables-vorm
+    (SRC= DST= PROTO= SPT= DPT=) en valt anders terug op de eerste twee IP-adressen."""
+    low = msg.lower()
+    kv = dict(KV.findall(msg))
+    if not (kv.get("SRC") and kv.get("DST")):
+        if "acl" not in low and "firewall" not in low:
+            return None
+        ips = IP.findall(msg)
+        if len(ips) < 2:
+            return None
+        kv.setdefault("SRC", ips[0])
+        kv.setdefault("DST", ips[1])
+        m = re.search(r"(tcp|udp|icmp)", low)
+        kv.setdefault("PROTO", m.group(1).upper() if m else "")
+        ports = re.findall(r"(?:port|:)\s*(\d{1,5})\b", msg)
+        if len(ports) >= 2:
+            kv.setdefault("SPT", ports[0]); kv.setdefault("DPT", ports[1])
+    if any(w in low for w in ("deny", "drop", "block", "reject", "geweigerd")):
+        action = "geblokkeerd"
+    elif any(w in low for w in ("permit", "accept", "allow", "pass")):
+        action = "toegestaan"
+    else:
+        action = "?"
+    rule = ""
+    m = re.search(r"(portal: [^\]\[]{1,120}|rule[ _-]?(?:id|index|name)?[=: ]+[\w-]+)", msg, re.I)
+    if m:
+        rule = m.group(1).strip()
+    def num(v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return None
+    return {"action": action, "rule": rule, "proto": (kv.get("PROTO") or "").upper(), "src": kv["SRC"],
+            "sport": num(kv.get("SPT")), "dst": kv["DST"], "dport": num(kv.get("DPT")), "iface": kv.get("IN", "")}
+
+
+def _listen():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("0.0.0.0", PORT))
+    except OSError as e:
+        STATE["error"] = f"Kan UDP-poort {PORT} niet openen: {e}"
+        return
+    STATE["listening"] = True
+    buf, last_flush, last_clean = [], time.time(), 0
+    while True:
+        s.settimeout(2)
+        try:
+            data, _addr = s.recvfrom(8192)
+            msg = data.decode("utf-8", "replace").strip()
+            now = int(time.time())
+            STATE["last"] = now
+            p = parse(msg)
+            if p:
+                STATE["count"] += 1
+                buf.append((now, p["action"], p["rule"], p["proto"], p["src"], p["sport"], p["dst"], p["dport"], p["iface"], msg[:600]))
+            else:
+                STATE["other"] += 1
+                buf.append((now, None, None, None, None, None, None, None, None, msg[:600]))
+        except socket.timeout:
+            pass
+        except Exception as e:  # noqa: BLE001
+            STATE["error"] = str(e)[:200]
+        if buf and (len(buf) >= 50 or time.time() - last_flush > 3):
+            try:
+                with db._lock, X._sigdb() as c:
+                    c.executemany("INSERT INTO acllog (ts, action, rule, proto, src, sport, dst, dport, iface, raw) "
+                                  "VALUES (?,?,?,?,?,?,?,?,?,?)", [b for b in buf if b[1] is not None])
+                    c.executemany("INSERT INTO acllog_raw VALUES (?,?)", [(b[0], b[9]) for b in buf if b[1] is None])
+                    if time.time() - last_clean > 3600:
+                        old = int(time.time()) - KEEP_DAYS * 86400
+                        c.execute("DELETE FROM acllog WHERE ts < ?", (old,))
+                        c.execute("DELETE FROM acllog_raw WHERE ts < ?", (int(time.time()) - 86400,))
+                        last_clean = time.time()
+            except Exception as e:  # noqa: BLE001
+                STATE["error"] = f"Opslaan mislukt: {e}"[:200]
+            buf, last_flush = [], time.time()
+
+
+if os.environ.get("PORTAL_NO_SYNC") != "1":
+    threading.Thread(target=_listen, name="acllog", daemon=True).start()
+
+
+def _remote():
+    sid = A.cfg()["site"]
+    try:
+        r = X.OMADA.call("GET", f"/v1/{{cid}}/sites/{sid}/remote-logging")
+        return (r or {}).get("remoteLog", r) or {}
+    except Exception as e:  # noqa: BLE001
+        return {"error": str(e)[:160]}
+
+
+def _names():
+    """IP → naam/VLAN, voor leesbare regels."""
+    out = {}
+    try:
+        inv = db.devices()
+        live = {norm_mac(c["mac"]): c for c in X.clients()}
+        for mac, d in inv.items():
+            ip = (live.get(mac) or {}).get("ip") or d.get("ip")
+            if ip:
+                out[ip] = X.dev_name(mac, live.get(mac), inv)
+        for n in X.OMADA.networks(A.cfg()["site"]):
+            gw = n["subnet"].split("/")[0]
+            out.setdefault(gw, f"gateway ({n['name']})")
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def _vlan_of(ip, nets_):
+    try:
+        n = X._client_net(ip, nets_)
+        return n["name"] if n else ("internet" if not ipaddress.ip_address(ip).is_private else "")
+    except ValueError:
+        return ""
+
+
+@app.route("/acl-log", methods=["GET", "POST"])
+@A.login_required
+def acllog_page():
+    c = A.cfg()
+    if request.method == "POST":
+        f = request.form
+        act = f.get("action")
+        if act == "settings":
+            X.cfg_set(acllog_block=f.get("block") == "1", acllog_allow=f.get("allow") == "1",
+                      acllog_host=(f.get("host") or "").strip())
+            flash("Opgeslagen. Welke regels loggen geldt vanaf de volgende keer Toepassen op de ACL-pagina.", "ok")
+        elif act == "remote":
+            host = (c.get("acllog_host") or "").strip() or "10.0.0.2"
+            try:
+                X.OMADA.call("PATCH", f"/v1/{{cid}}/sites/{c['site']}/remote-logging",
+                             json={"enable": True, "host": host, "port": PORT, "moreClientLog": False})
+                db.log(None, "acl", f"Remote logging van de site gezet op {host}:{PORT} (ACL-logboek)", "portal")
+                flash(f"Remote logging van de site staat nu op {host}:{PORT}.", "ok")
+            except Exception as e:  # noqa: BLE001
+                flash(f"Remote logging instellen mislukt: {e}", "err")
+        elif act == "clear":
+            with db._lock, X._sigdb() as conn:
+                conn.execute("DELETE FROM acllog")
+                conn.execute("DELETE FROM acllog_raw")
+            flash("ACL-logboek leeggemaakt", "ok")
+        return redirect(url_for("acllog_page"))
+    q = (request.args.get("q") or "").strip()
+    res = request.args.get("res", "")
+    hours = int(request.args.get("h", "24") or 24)
+    since = int(time.time()) - hours * 3600
+    names = _names()
+    nets_ = X.OMADA.networks(c["site"]) if c.get("site") else []
+    sql, args = "SELECT * FROM acllog WHERE ts > ?", [since]
+    if res in ("toegestaan", "geblokkeerd"):
+        sql += " AND action = ?"; args.append(res)
+    with X._sigdb() as conn:
+        rows = [dict(r) for r in conn.execute(sql + " ORDER BY id DESC LIMIT 3000", args)]
+        raw = [dict(r) for r in conn.execute("SELECT * FROM acllog_raw ORDER BY ts DESC LIMIT 5")]
+    for r in rows:
+        r["src_name"], r["dst_name"] = names.get(r["src"], ""), names.get(r["dst"], "")
+        r["src_vlan"], r["dst_vlan"] = _vlan_of(r["src"] or "", nets_), _vlan_of(r["dst"] or "", nets_)
+    if q:
+        ql = q.lower()
+        rows = [r for r in rows if any(ql in str(r.get(k) or "").lower()
+                                       for k in ("src", "dst", "src_name", "dst_name", "rule", "src_vlan", "dst_vlan", "dport"))]
+    top = {}
+    for r in rows:
+        if r["action"] == "geblokkeerd":
+            k = (r["src"], r["src_name"], r["dst"], r["dst_name"], r["proto"], r["dport"])
+            top[k] = top.get(k, 0) + 1
+    top = sorted(top.items(), key=lambda kv: -kv[1])[:10]
+    cnt = {"toegestaan": sum(r["action"] == "toegestaan" for r in rows),
+           "geblokkeerd": sum(r["action"] == "geblokkeerd" for r in rows)}
+    return render_template("acllog.html", rows=rows[:500], total=len(rows), top=top, cnt=cnt, q=q, res=res, hours=hours,
+                           state=STATE, port=PORT, remote=_remote(), raw=raw,
+                           block=c.get("acllog_block", True), allow=c.get("acllog_allow", False),
+                           host=c.get("acllog_host") or "10.0.0.2")

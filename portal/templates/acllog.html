@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}ACL-logboek{% endblock %}
+{% block topmeta %}{% if state.last %}laatste melding {{ (state.last * 1000)|ago }}{% else %}nog geen meldingen ontvangen{% endif %}{% endblock %}
+{% block body %}
+<style>
+  .hk { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:16px }
+  .hk .card { margin:0 } .hk .v { font-size:28px; font-weight:700; margin-top:4px } .hk .s { color:var(--mute); font-size:13px }
+  .lt { width:100%; border-collapse:collapse; font-size:13.5px } .lt th, .lt td { text-align:left; padding:7px 8px 7px 0; border-top:1px solid var(--line); vertical-align:top }
+  .lt th { color:var(--mute); font-weight:500; border-top:0 } .lt .ip { font-family:ui-monospace,monospace; font-size:12px; color:var(--mute) }
+  .res { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; white-space:nowrap }
+  .res.toegestaan { color:var(--ok); background:color-mix(in srgb,var(--ok) 13%,var(--card)) }
+  .res.geblokkeerd { color:var(--err); background:color-mix(in srgb,var(--err) 12%,var(--card)) }
+  .flt { display:flex; flex-wrap:wrap; gap:10px; align-items:end; margin-bottom:10px }
+  .flt label { display:grid; gap:3px; font-size:13px }
+  .raw { font-family:ui-monospace,monospace; font-size:11.5px; color:var(--mute); white-space:pre-wrap; word-break:break-all }
+  .stp { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+</style>
+
+<div class="hk">
+  <section class="card"><div class="s">Geblokkeerd ({{ hours }} u)</div><div class="v" style="color:var(--err)">{{ cnt.geblokkeerd }}</div></section>
+  <section class="card"><div class="s">Toegestaan ({{ hours }} u)</div><div class="v" style="color:var(--ok)">{{ cnt.toegestaan }}</div></section>
+  <section class="card"><div class="s">Ontvanger</div>
+    <div class="v" style="font-size:18px">{% if state.listening %}<span class="res toegestaan">luistert op UDP {{ port }}</span>{% else %}<span class="res geblokkeerd">uit</span>{% endif %}</div>
+    <div class="s">{{ state.error or (state.count ~ ' ACL-meldingen sinds de start') }}</div></section>
+  <section class="card"><div class="s">Remote logging (Omada)</div>
+    <div class="v" style="font-size:18px">{% if remote.get('enable') %}<span class="res toegestaan">{{ remote.host }}:{{ remote.port }}</span>{% else %}<span class="res geblokkeerd">uit</span>{% endif %}</div>
+    <div class="s">{{ remote.error or 'site Lofoten' }}</div></section>
+</div>
+
+{% if top %}
+<section class="card">
+  <h2>{{ ic.i('alert-circle', 22) }}Meest geblokkeerd</h2>
+  <table class="lt"><tr><th>Van</th><th>Naar</th><th>Poort</th><th>Aantal</th></tr>
+  {% for k, n in top %}<tr><td>{{ k[1] or k[0] }} <span class="ip">{{ k[0] if k[1] }}</span></td><td>{{ k[3] or k[2] }} <span class="ip">{{ k[2] if k[3] }}</span></td>
+    <td>{{ k[4] }}{{ ' ' ~ k[5] if k[5] }}</td><td><b>{{ n }}</b></td></tr>{% endfor %}</table>
+</section>
+{% endif %}
+
+<section class="card">
+  <h2>{{ ic.i('list', 22) }}Treffers <span class="muted">· {{ total }}{{ ' (de nieuwste 500 getoond)' if total > 500 }}</span></h2>
+  <form method="get" class="flt">
+    <label>Zoeken <input type="text" name="q" value="{{ q }}" placeholder="apparaat, IP, VLAN, poort of regel"></label>
+    <label>Uitkomst <select name="res"><option value="">alles</option>
+      <option value="geblokkeerd" {{ 'selected' if res == 'geblokkeerd' }}>geblokkeerd</option>
+      <option value="toegestaan" {{ 'selected' if res == 'toegestaan' }}>toegestaan</option></select></label>
+    <label>Periode <select name="h">{% for h, l in [(1, '1 uur'), (24, '24 uur'), (72, '3 dagen'), (168, '7 dagen')] %}<option value="{{ h }}" {{ 'selected' if hours == h }}>{{ l }}</option>{% endfor %}</select></label>
+    <button>Filteren</button>
+  </form>
+  {% if rows %}
+  <table class="lt"><tr><th>Tijd</th><th>Uitkomst</th><th>Van</th><th>Naar</th><th>Protocol</th><th>Regel</th></tr>
+  {% for r in rows %}<tr>
+    <td class="ip">{{ (r.ts * 1000)|ago }}</td>
+    <td><span class="res {{ r.action }}">{{ r.action }}</span></td>
+    <td>{{ r.src_name or r.src }} <span class="ip">{{ r.src if r.src_name }}{{ ' · ' ~ r.src_vlan if r.src_vlan }}</span></td>
+    <td>{{ r.dst_name or r.dst }} <span class="ip">{{ r.dst if r.dst_name }}{{ ' · ' ~ r.dst_vlan if r.dst_vlan }}</span></td>
+    <td>{{ r.proto }}{{ ' ' ~ r.dport if r.dport }}</td>
+    <td class="ip">{{ r.rule }}</td></tr>{% endfor %}</table>
+  {% else %}
+  <p class="muted">Nog geen treffers in deze periode.{% if not remote.get('enable') %} Zet hieronder eerst Remote logging aan.{% endif %}</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>{{ ic.i('settings', 22) }}Instellen</h2>
+  <form method="post" style="display:grid;gap:10px">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="settings">
+    <label><input type="checkbox" name="block" value="1" {{ 'checked' if block }}> <strong>Alle blokkeerregels loggen</strong> <span class="muted">(standaard aan)</span></label>
+    <label><input type="checkbox" name="allow" value="1" {{ 'checked' if allow }}> Ook alle toestaan-regels loggen <span class="muted">(veel meldingen; liever per uitzondering met het vinkje “Loggen” op de ACL-pagina)</span></label>
+    <label>Adres van deze NAS voor de gateway <input type="text" name="host" value="{{ host }}" style="max-width:220px"></label>
+    <div class="stp"><button>Opslaan</button><span class="muted">Welke regels loggen geldt na <a href="{{ url_for('acl_page') }}">Toepassen op de gateway</a>.</span></div>
+  </form>
+  <div class="stp" style="margin-top:12px">
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remote">
+      <button class="ghost2">Remote logging van de site op {{ host }}:{{ port }} zetten</button></form>
+    <form method="post" onsubmit="return confirm('Alle opgeslagen ACL-meldingen wissen?')"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="clear">
+      <button class="ghost">Logboek leegmaken</button></form>
+  </div>
+  <p class="muted">De container moet UDP-poort {{ port }} doorgeven: voeg in ZimaOS bij de wifi-portal-app de poort <b>{{ port }}/UDP</b> toe (host en container gelijk).
+    Meldingen worden 7 dagen bewaard.</p>
+  {% if raw %}<details><summary class="muted">Laatste niet-herkende syslog-regels ({{ raw|length }})</summary>
+    {% for r in raw %}<div class="raw">{{ r.raw }}</div>{% endfor %}</details>{% endif %}
+</section>
+{% endblock %}

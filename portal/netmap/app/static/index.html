@@ -18,6 +18,7 @@
   <label class="tog"><input type="checkbox" id="t-offline"> Toon offline</label>
   <label class="tog"><input type="checkbox" id="t-diff" checked> Wijzigingen</label>
   <button id="fit" title="Passend maken">Passend</button>
+  <button id="panel-btn" title="Zijpaneel in- of uitklappen">Paneel</button>
   <button id="png" title="Opslaan als afbeelding">PNG</button>
   <button id="settings-btn" title="Instellingen">Instellingen</button>
 </header>
@@ -25,6 +26,7 @@
 <main>
   <svg id="map" xmlns="http://www.w3.org/2000/svg"><defs id="defs"><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#c58af9" stroke-width="1.6"/></marker><marker id="arrow-acl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="context-stroke" stroke-width="1.6"/></marker></defs><g id="vp"></g></svg>
   <div id="timeline" class="hidden"></div>
+  <button id="panel-handle" title="Zijpaneel in- of uitklappen" aria-label="Zijpaneel in- of uitklappen">›</button>
   <aside id="panel">
     <nav class="tabs">
       <button data-tab="details" class="on">Details</button>

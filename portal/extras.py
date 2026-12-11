@@ -1126,6 +1126,16 @@ def _site_dir(d, a):
     return {"lanToWan": False, "lanToLan": False, "wanInIds": wan_in, "vpnInIds": []}
 
 
+def _log_rule(r):
+    """Syslog per portal-regel (ACL-logboek): blokkeerregels standaard aan, toestaan alleen als ingesteld."""
+    if r.get("log"):                       # per uitzondering aangezet
+        return True
+    c = A.cfg()
+    if r.get("policy", 1) == 0:
+        return bool(c.get("acllog_block", True))
+    return bool(c.get("acllog_allow", False))
+
+
 def pending_flag(a):
     v = a["versions"][0] if a["versions"] else {}
     return bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted(v.get("allow", [])) or \
@@ -1181,7 +1191,7 @@ def desired_rules(a, nets_):
             dst, dtype = ip_group(x["dst_ip"], 32, ports or None), (2 if ports else 1)
         rules.append({"desc": f"{PREFIX}[{i:02d}] uitz. {_ex_label(x)}"[:512], "policy": 1, "protocols": proto,
                       "src": src, "stype": stype, "dst": dst if dtype == 0 else ("grp", dst), "dtype": dtype,
-                      "state": "auto"})
+                      "state": "auto", "log": bool(x.get("log"))})
         if x.get("retour"):
             # retourverkeer: alles van het doel terug naar de bron toestaan, ook verbindingen die het doel zelf
             # opent (bv. de videostroom van een camera over UDP/RTP); poorten aan die kant zijn willekeurig
@@ -1190,7 +1200,8 @@ def desired_rules(a, nets_):
             else:
                 rsrc, rstype = ("grp", ip_group(x["dst_ip"])), 1
             rules.append({"desc": f"{PREFIX}[{i:02d}] retour {_ex_label(x)}"[:512], "policy": 1, "protocols": [256],
-                          "src": rsrc, "stype": rstype, "dst": src, "dtype": stype, "state": "auto"})
+                          "src": rsrc, "stype": rstype, "dst": src, "dtype": stype, "state": "auto",
+                          "log": bool(x.get("log"))})
     for pair in sorted(a["allow"]):
         s, d = (int(v) for v in pair.split(">"))
         if s in by_vlan and d in by_vlan:
@@ -1231,7 +1242,7 @@ def _rule_body(r, gid):
         return [gid[val]]
     b = {"description": r["desc"], "status": True, "policy": r["policy"], "protocols": r["protocols"],
          "sourceType": r["stype"], "sourceIds": ids(r["src"]), "destinationType": r["dtype"],
-         "destinationIds": ids(r["dst"]), "syslog": False,
+         "destinationIds": ids(r["dst"]), "syslog": _log_rule(r),
          "direction": ({"lanToWan": True, "lanToLan": False, "wanInIds": [], "vpnInIds": []} if r.get("wan") else
                        {"lanToWan": False, "lanToLan": True, "wanInIds": [], "vpnInIds": []})}
     if r["state"] == "new":
@@ -1401,7 +1412,8 @@ def acl_page():
                             skipped.append(f"{s_['name']} → {d_['name']}")
                             continue
                         x = {"id": base + len(made), **_ex_fields(s_, d_), "proto": proto, "ports": ports,
-                             "note": request.form.get("note", "")[:200], "retour": request.form.get("retour") == "1"}
+                             "note": request.form.get("note", "")[:200], "retour": request.form.get("retour") == "1",
+                             "log": request.form.get("log") == "1"}
                         a["exceptions"].append(x)
                         made.append(x)
                 if not made:
@@ -1422,7 +1434,8 @@ def acl_page():
                     raise OmadaError("Onbekend protocol")
                 notes, extra = [], []
                 x.update(proto=proto, ports=_check_ports(proto, request.form.get("ports", "")),
-                         note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1")
+                         note=request.form.get("note", "")[:200], retour=request.form.get("retour") == "1",
+                         log=request.form.get("log") == "1")
                 if request.form.get("src_kind") and request.form.get("dst_kind"):
                     srcs = _ex_side(request.form, "src", sid, nets_, notes, multi=True)
                     dsts = _ex_side(request.form, "dst", sid, nets_, notes, multi=True)
@@ -1436,7 +1449,7 @@ def acl_page():
                     pos = a["exceptions"].index(x) + 1
                     for j, (s_, d_) in enumerate(combos[1:]):   # extra VLAN's: eigen uitzondering, direct eronder
                         y = {"id": base + j, **_ex_fields(s_, d_),
-                             **{k: x[k] for k in ("proto", "ports", "note", "retour")}}
+                             **{k: x.get(k) for k in ("proto", "ports", "note", "retour", "log")}}
                         a["exceptions"].insert(pos + j, y)
                         extra.append(y)
                 _save_acl(a)
@@ -1491,6 +1504,7 @@ def acl_page():
                     dt, dids = ids("dst")
                     proto = f.get("proto", "all")
                     upd = {"policy": int(f.get("policy", "1")), "status": f.get("status", "1") == "1",
+                           "syslog": f.get("syslog") == "1",
                            "protocols": PROTO.get(proto, PROTO["all"])[0], "sourceType": st, "sourceIds": sids,
                            "destinationType": dt, "destinationIds": dids}
                     name = (f.get("name") or "").strip()[:200] or "regel"
@@ -1503,7 +1517,7 @@ def acl_page():
                             c["raw"]["direction"] = _site_dir(f.get("dir"), a)
                     else:
                         a["custom"].append({"id": int(time.time() * 1000), "name": name, "kind": "site",
-                                            "raw": {**upd, "syslog": False, "stateMode": 0,
+                                            "raw": {**upd, "stateMode": 0,
                                                     "direction": _site_dir(f.get("dir", "in"), a)}})
                     a["custom_dirty"] = True
                     flash(f"Regel “{name}” opgeslagen (nog niet toegepast)", "ok")
@@ -1642,4 +1656,5 @@ import dashboard  # noqa: E402,F401  - startpagina
 import aplock  # noqa: E402,F401  - AP vastzetten + AP-scan
 import netmap_portal  # noqa: E402,F401  - NetMap (netwerkkaart) in de portal
 import health  # noqa: E402,F401  - netwerkgezondheid, Homey-meldingen, weekrapport
+import acllog  # noqa: E402,F401  - ACL-logboek (syslog van de gateway)
 import mdns  # noqa: E402,F401  - mDNS-regels tussen VLAN's (uitleg + beheer)

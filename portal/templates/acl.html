@@ -157,7 +157,8 @@
   {% for x in a.exceptions %}
   <div class="row"><div class="inline">
     <span style="flex:1">{{ ex_label(x, inv) }} <span class="muted mac">{{ x.src_ip }}{{ ' → ' ~ x.dst_ip if x.dst_ip }}</span>
-      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}</span>
+      {% if x.note %}<span class="muted">· {{ x.note }}</span>{% endif %}
+      {% if x.log %}<a class="tag" href="{{ url_for('acllog_page') }}" title="Treffers staan in het ACL-logboek">gelogd</a>{% endif %}</span>
     <form method="post" class="inline">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="retour_ex"><input type="hidden" name="id" value="{{ x.id }}">
       <button class="tog {{ 'on' if x.retour else 'off' }}" title="Retourverkeer staat {{ 'aan' if x.retour else 'uit' }}; klik om {{ 'uit' if x.retour else 'aan' }} te zetten">{{ '✓ Retour aan' if x.retour else 'Retour uit' }}</button>
@@ -178,6 +179,7 @@
     <label>Poort(en) <input type="text" name="ports" value="{{ x.ports or '' }}" placeholder="leeg = alle"></label>
     <label class="wide">Opmerking <input type="text" name="note" value="{{ x.note or '' }}" maxlength="200"></label>
     <label class="chk"><span>&nbsp;</span><span><input type="checkbox" name="retour" value="1" {{ 'checked' if x.retour }}> Retourverkeer</span></label>
+    <label class="chk"><span>&nbsp;</span><span><input type="checkbox" name="log" value="1" {{ 'checked' if x.log }}> Loggen</span></label>
     <button>Opslaan</button>
   </form>
   </div>
@@ -195,6 +197,8 @@
       <span class="muted">— het doel mag ook zelf verbindingen terug naar de bron openen, op alle poorten. Nodig voor
       camerabeelden (RTSP/RTP over UDP), ONVIF-meldingen en apps die terugbellen. Antwoorden op een gewone verbinding
       komen ook zonder dit vinkje al terug.</span></label>
+    <label><input type="checkbox" name="log" value="1"> <strong>Loggen</strong>
+      <span class="muted">— elke verbinding die via deze uitzondering wordt toegestaan, komt in het ACL-logboek.</span></label>
     <input type="text" name="note" placeholder="Opmerking (optioneel), bv. Homey bedient de lampen" maxlength="200">
     <div><button>Toevoegen</button></div>
     <p class="muted">De gateway werkt met IP-adressen: de portal zet het IP van de gekozen apparaten daarom automatisch vast.
@@ -260,6 +264,7 @@
     {% if not c or c.kind == 'site' %}{% set d = r.get('direction') or {} %}
     <label>Richting <select name="dir"><option value="in" {{ 'selected' if not d.get('lanToWan') }}>binnenkomend: andere site → hier</option>
       <option value="out" {{ 'selected' if d.get('lanToWan') }}>uitgaand: hier → andere site</option></select></label>{% endif %}
+    <label class="chk"><span>&nbsp;</span><span><input type="checkbox" name="syslog" value="1" {{ 'checked' if r.get('syslog') }}> Loggen</span></label>
     <label>Status <select name="status"><option value="1" {{ 'selected' if r.get('status', True) }}>aan</option><option value="0" {{ 'selected' if not r.get('status', True) }}>uit</option></select></label>
     <div class="pick"><b>Van</b>{{ sel('src', r.get('sourceType', 1), r.get('sourceIds')) }}</div>
     <div class="pick"><b>Naar</b>{{ sel('dst', r.get('destinationType', 1), r.get('destinationIds')) }}</div>

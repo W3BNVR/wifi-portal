@@ -187,6 +187,7 @@
   <a class="nl {{ 'on' if ep == 'logbook' }}" href="{{ url_for('logbook') }}">{{ ic.i('log') }}Gebeurtenislog</a>
   <div class="sg">Netwerk</div>
   <a class="nl {{ 'on' if ep == 'acl_page' }}" href="{{ url_for('acl_page') }}">{{ ic.i('layers') }}VLAN's &amp; ACL</a>
+  <a class="nl {{ 'on' if ep == 'acllog_page' }}" href="{{ url_for('acllog_page') }}">{{ ic.i('list') }}ACL-logboek</a>
   <a class="nl {{ 'on' if ep == 'mdns_page' }}" href="{{ url_for('mdns_page') }}">{{ ic.i('wifi') }}mDNS / Bonjour</a>
   <a class="nl {{ 'on' if ep == 'health_page' }}" href="{{ url_for('health_page') }}">{{ ic.i('activity') }}Netwerkgezondheid</a>
   <a class="nl {{ 'on' if ep == 'maintenance' }}" data-nohash="backup" href="{{ url_for('maintenance') }}">{{ ic.i('wrench') }}Onderhoud</a>
