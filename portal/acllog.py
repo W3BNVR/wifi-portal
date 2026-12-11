@@ -354,7 +354,8 @@ def acllog_page():
                         if new_res in ("toegestaan", "zelfde VLAN"):
                             # een nieuwe verbinding zou mogen: dit is antwoord- of nakomend verkeer buiten een
                             # bekende verbinding (status 'ongeldig'), vaak na een time-out of een herstart
-                            name += " · ongeldige status (antwoord buiten verbinding)"
+                            name += (" · klopt niet met de huidige regels: de gateway draaide toen nog oude regels "
+                                     "(bezig met configureren) of het was een los antwoord buiten een verbinding")
                     cache[k] = name
                 except Exception:  # noqa: BLE001
                     cache[k] = ""
