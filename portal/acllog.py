@@ -40,7 +40,12 @@ def parse(msg):
     """Logregel → dict, of None als het geen ACL-treffer lijkt. Ondersteunt de kernel/iptables-vorm
     (SRC= DST= PROTO= SPT= DPT=) en valt anders terug op de eerste twee IP-adressen."""
     low = msg.lower()
+    if "ap mac=" in low:                    # verkeerslog van een AP (client-log), geen ACL-treffer
+        return None
     kv = dict(KV.findall(msg))
+    if kv.get("SRC") and kv.get("DST") and not any(w in low for w in (
+            "acl", "firewall", "deny", "drop", "block", "reject", "permit", "accept", "allow", "portal:")):
+        return None                         # wel adressen, maar niets dat op een ACL-regel wijst
     if not (kv.get("SRC") and kv.get("DST")):
         if "acl" not in low and "firewall" not in low:
             return None
@@ -90,6 +95,9 @@ def _listen():
             msg = data.decode("utf-8", "replace").strip()
             now = int(time.time())
             STATE["last"] = now
+            if "AP MAC=" in msg:                # client-logs van de AP's: niet bewaren
+                STATE["other"] += 1
+                continue
             p = parse(msg)
             if p:
                 STATE["count"] += 1
@@ -172,7 +180,7 @@ def acllog_page():
             try:
                 X.OMADA.call("PATCH", f"/v1/{{cid}}/sites/{c['site']}/remote-logging",
                              json={"remoteLog": {"enable": True, "host": host, "port": PORT,
-                                                 "moreClientLog": bool(_remote().get("moreClientLog"))}})
+                                                 "moreClientLog": False}})   # geen verkeerslog per client van de AP's
                 db.log(None, "acl", f"Remote logging van de site gezet op {host}:{PORT} (ACL-logboek)", "portal")
                 flash(f"Remote logging van de site staat nu op {host}:{PORT}.", "ok")
             except Exception as e:  # noqa: BLE001
