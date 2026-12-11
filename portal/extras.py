@@ -892,6 +892,7 @@ def restore_backup(name, parts):
         a = _load_acl()
         a["allow"], a["exceptions"] = data["acl"].get("allow", []), data["acl"].get("exceptions", [])
         a["no_wan"] = data["acl"].get("no_wan", [])
+        a["retour"] = data["acl"].get("retour", [])
         _save_acl(a)
         done.append("ACL-instellingen teruggezet (nog niet toegepast; doe dat op de ACL-pagina)")
     db.log(None, "hersteld", f"Backup {name}: " + "; ".join(done), "portal")
@@ -910,6 +911,7 @@ def _load_acl():
     a.setdefault("enabled", False)
     a.setdefault("allow", [])          # ["25>50", ...] = VLAN 25 mag verbindingen starten naar VLAN 50
     a.setdefault("exceptions", [])     # zie acl_add_exception
+    a.setdefault("retour", [])         # ["25>40", ...] = bij toegestaan 25 → 40 mag 40 ook zelf terug naar 25
     a.setdefault("no_wan", [])         # [40, ...] = VLAN 40 mag niet naar internet
     a.setdefault("custom", [])         # eigen / overgenomen Omada-regels (ook site-naar-site), zie acl2.py
     a.setdefault("versions", [])       # toegepaste versies (voor terugzetten)
@@ -1144,7 +1146,8 @@ def pending_flag(a):
     v = a["versions"][0] if a["versions"] else {}
     return bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted(v.get("allow", [])) or \
         a["exceptions"] != v.get("exceptions", []) or a["enabled"] != v.get("enabled", False) or \
-        sorted(a.get("no_wan", [])) != sorted(v.get("no_wan", []))
+        sorted(a.get("no_wan", [])) != sorted(v.get("no_wan", [])) or \
+        sorted(a.get("retour", [])) != sorted(v.get("retour", []))
 
 
 def custom_rules(a):
@@ -1224,6 +1227,11 @@ def desired_rules(a, nets_):
             rules.append({"desc": f"{PREFIX}{by_vlan[s]['name']} → {by_vlan[d]['name']} toegestaan", "policy": 1,
                           "protocols": [256], "src": ("net", by_vlan[s]["id"]), "stype": 0,
                           "dst": ("net", by_vlan[d]["id"]), "dtype": 0, "state": "auto"})
+            if pair in (a.get("retour") or []) and f"{d}>{s}" not in a["allow"]:
+                # retour: het doel-VLAN mag zelf ook verbindingen terug openen naar de bron
+                rules.append({"desc": f"{PREFIX}{by_vlan[d]['name']} → {by_vlan[s]['name']} retour", "policy": 1,
+                              "protocols": [256], "src": ("net", by_vlan[d]["id"]), "stype": 0,
+                              "dst": ("net", by_vlan[s]["id"]), "dtype": 0, "state": "auto"})
     # blokkade: per VLAN één regel naar alle andere VLAN's (Omada staat niet toe dat bron en doel
     # hetzelfde netwerk bevatten); alleen nieuwe verbindingen, zodat antwoorden altijd terugkomen
     for n in nets_:
@@ -1279,7 +1287,7 @@ def acl_apply(a, reason="toegepast"):
     snap = os.path.join(SNAP_DIR, time.strftime("acl-%Y%m%d-%H%M%S.json"))
     json.dump({"acls": existing, "groups": [g for g in groups_now if str(g.get("name", "")).startswith(PREFIX)],
                "config": {"enabled": a["enabled"], "allow": a["allow"], "exceptions": a["exceptions"],
-                          "no_wan": a.get("no_wan", [])}},
+                          "no_wan": a.get("no_wan", []), "retour": a.get("retour", [])}},
               open(snap, "w"), indent=1)
     for f in sorted(os.listdir(SNAP_DIR))[:-30]:
         os.remove(os.path.join(SNAP_DIR, f))
@@ -1337,7 +1345,7 @@ def acl_apply(a, reason="toegepast"):
             except Exception:  # noqa: BLE001
                 pass
     a["versions"] = ([{"ts": int(time.time()), "enabled": a["enabled"], "allow": list(a["allow"]),
-                       "no_wan": list(a.get("no_wan", [])),
+                       "no_wan": list(a.get("no_wan", [])), "retour": list(a.get("retour", [])),
                        "exceptions": json.loads(json.dumps(a["exceptions"])), "reason": reason}] + a["versions"])[:20]
     a["applied"] = int(time.time())
     a.pop("custom_dirty", None)
@@ -1357,7 +1365,8 @@ def _acl_deadman():
     if not a.get("confirm_by") or time.time() < a["confirm_by"]:
         return
     prev = a.get("rollback") or {"enabled": False, "allow": [], "exceptions": []}
-    a.update(enabled=prev["enabled"], allow=prev["allow"], exceptions=prev["exceptions"], no_wan=prev.get("no_wan", []))
+    a.update(enabled=prev["enabled"], allow=prev["allow"], exceptions=prev["exceptions"], no_wan=prev.get("no_wan", []),
+             retour=prev.get("retour", []))
     a.pop("confirm_by", None)
     a.pop("rollback", None)
     _save_acl(a)
@@ -1411,6 +1420,7 @@ def acl_page():
                                     if ">" in p and all(int(v) in vl for v in p.split(">")) and p.split(">")[0] != p.split(">")[1])
                 wan_ok = {int(v) for v in request.form.getlist("wan") if v.isdigit()}
                 a["no_wan"] = sorted(v for v in vl if v not in wan_ok)
+                a["retour"] = sorted(p for p in request.form.getlist("retour") if p in a["allow"])
                 _save_acl(a)
                 flash("Matrix opgeslagen (nog niet toegepast)", "ok")
             elif act == "add_ex":
@@ -1555,12 +1565,14 @@ def acl_page():
                 prev = {"enabled": (a["versions"][0]["enabled"] if a["versions"] else False),
                         "allow": (a["versions"][0]["allow"] if a["versions"] else []),
                         "exceptions": (a["versions"][0]["exceptions"] if a["versions"] else []),
-                        "no_wan": (a["versions"][0].get("no_wan", []) if a["versions"] else [])}
+                        "no_wan": (a["versions"][0].get("no_wan", []) if a["versions"] else []),
+                        "retour": (a["versions"][0].get("retour", []) if a["versions"] else [])}
                 if act == "disable":
                     a["enabled"] = False
                 elif act == "restore":
                     v = a["versions"][int(request.form["v"])]
-                    a.update(enabled=v["enabled"], allow=v["allow"], exceptions=v["exceptions"], no_wan=v.get("no_wan", []))
+                    a.update(enabled=v["enabled"], allow=v["allow"], exceptions=v["exceptions"], no_wan=v.get("no_wan", []),
+                             retour=v.get("retour", []))
                 else:
                     a["enabled"] = True
                     me = _client_net(request.remote_addr or "", nets_)
@@ -1645,7 +1657,8 @@ def acl_page():
     pending = bool(a.get("custom_dirty")) or sorted(a["allow"]) != sorted((a["versions"][0]["allow"] if a["versions"] else [])) or \
         a["exceptions"] != (a["versions"][0]["exceptions"] if a["versions"] else []) or \
         a["enabled"] != (a["versions"][0]["enabled"] if a["versions"] else False) or \
-        sorted(a.get("no_wan", [])) != sorted((a["versions"][0].get("no_wan", []) if a["versions"] else []))
+        sorted(a.get("no_wan", [])) != sorted((a["versions"][0].get("no_wan", []) if a["versions"] else [])) or \
+        sorted(a.get("retour", [])) != sorted((a["versions"][0].get("retour", []) if a["versions"] else []))
     return render_template("acl.html", a=a, nets=nets_, user_rules=user_rules, portal_rules=portal_rules, want=want,
                            devs=devs, inv=inv, ex_label=_ex_label, me=me, pending=pending, proto=PROTO, opt=opt, opt_count=opt_count,
                            custom=custom, adopted_ids=adopted_ids, choices=choices, test=test, types=acl2.TYPES,

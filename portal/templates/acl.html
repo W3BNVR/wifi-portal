@@ -39,6 +39,10 @@
   .tog { padding:6px 12px; border-radius:10px; font:inherit; white-space:nowrap; cursor:pointer }
   .tog.off { background:var(--card); color:var(--mute); border:1px solid var(--line) }
   .tog.off:hover { background:var(--hover); color:var(--ink) }
+  .rtr { margin-top:12px; padding-top:10px; border-top:1px solid var(--line) }
+  .rtl { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; align-items:center }
+  .rti { cursor:pointer } .rti .tog { display:inline-block; font-size:13px; padding:5px 10px }
+  .rti.mirror .tog { opacity:.45 }
   .tog.on { background:color-mix(in srgb,var(--ok) 14%,var(--card)); color:var(--ok); border:1px solid color-mix(in srgb,var(--ok) 45%,var(--line)); font-weight:600 }
   .optbtn { display:inline-flex; gap:8px; align-items:center; padding:7px 14px; border-radius:10px; text-decoration:none; font-weight:600;
             color:var(--acc); background:color-mix(in srgb,var(--acc) 10%,var(--card)); border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line)) }
@@ -117,6 +121,20 @@
         <td class="wan" title="{{ s.name }} mag naar internet"><input type="checkbox" name="wan" value="{{ s.vlan }}" {{ '' if s.vlan in (a.no_wan or []) else 'checked' }}></td></tr>
       {% endfor %}
     </table></div>
+    <div class="rtr">
+      <b>Retourverkeer</b> <span class="muted">· per toegestaan VLAN-paar: mag het doel ook zelf verbindingen terug openen naar de bron?
+        Gewone antwoorden komen altijd al terug; dit is voor o.a. Sonos, camerabeelden en apps die terugbellen.</span>
+      <div class="rtl">
+      {% for s in nets %}{% for d in nets %}{% if s.vlan != d.vlan %}{% set k = s.vlan ~ '>' ~ d.vlan %}{% set on = k in (a.retour or []) %}
+        <label class="rti" data-pair="{{ k }}" data-mirror="{{ d.vlan ~ '>' ~ s.vlan }}" hidden>
+          <input type="checkbox" name="retour" value="{{ k }}" {{ 'checked' if on }} hidden>
+          <span class="tog {{ 'on' if on else 'off' }}">{{ s.name }} → {{ d.name }} <span class="rt">{{ '✓ Retour aan' if on else 'Retour uit' }}</span></span>
+          <span class="muted mir" hidden>(al open: {{ d.name }} → {{ s.name }})</span>
+        </label>
+      {% endif %}{% endfor %}{% endfor %}
+      <span class="muted" id="rtnone">Vink eerst in de matrix een VLAN-paar aan.</span>
+      </div>
+    </div>
     <div style="margin-top:8px"><button>Matrix opslaan</button> <span class="muted">Opslaan past nog niets toe op de gateway.</span></div>
   </form>
 </section>
@@ -240,7 +258,7 @@
   {% for v in a.versions[:10] %}
   <div class="row"><div class="inline">
     <span style="flex:1"><span class="muted">{{ (v.ts * 1000)|ago }}</span> · {{ v.reason }} · {{ 'aan' if v.enabled else 'uit' }},
-      {{ v.allow|length }} toegestaan, {{ v.exceptions|length }} uitzondering(en)</span>
+      {{ v.allow|length }} toegestaan{{ ', ' ~ v.retour|length ~ ' met retour' if v.retour }}, {{ v.exceptions|length }} uitzondering(en)</span>
     {% if not loop.first %}
     <form method="post" class="inline" onsubmit="return confirm('Deze versie terugzetten en toepassen?')">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="restore"><input type="hidden" name="v" value="{{ loop.index0 }}">
@@ -340,5 +358,28 @@ setTimeout(()=>fetch('{{ url_for('acl_confirm') }}', {method:'POST', body:new UR
   .then(r=>r.json()).then(j=>{ if(j.ok){ const d=document.getElementById('dm'); d.className='flash ok';
     d.textContent='Bevestigd: de portal is na de wijziging nog bereikbaar.'; } }).catch(()=>{}), 4000);
 {% endif %}
+</script>
+<script>
+(function () {
+  const sync = () => {
+    const allow = new Set([...document.querySelectorAll('input[name=allow]:checked')].map(i => i.value));
+    let n = 0;
+    document.querySelectorAll('.rti').forEach(l => {
+      const show = allow.has(l.dataset.pair), mir = allow.has(l.dataset.mirror);
+      l.hidden = !show; if (show) n++;
+      l.classList.toggle('mirror', mir); l.querySelector('.mir').hidden = !mir;
+    });
+    document.getElementById('rtnone').hidden = n > 0;
+  };
+  document.querySelectorAll('.rti').forEach(l => l.addEventListener('click', e => {
+    e.preventDefault();
+    const cb = l.querySelector('input'), t = l.querySelector('.tog');
+    cb.checked = !cb.checked;
+    t.classList.toggle('on', cb.checked); t.classList.toggle('off', !cb.checked);
+    l.querySelector('.rt').textContent = cb.checked ? '✓ Retour aan' : 'Retour uit';
+  }));
+  document.querySelectorAll('input[name=allow]').forEach(i => i.addEventListener('change', sync));
+  sync();
+})();
 </script>
 {% endblock %}
