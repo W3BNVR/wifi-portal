@@ -1101,6 +1101,12 @@ def acl_optimize(exs, inv=None, live=None, nets_=None):
             if mac and x.get(key) and now and now != x[key]:
                 upd[key] = now
         if not upd:
+            sn = _client_net(x.get("src_ip") or "", nets_ or []) if x.get("src_ip") and nets_ else None
+            dn = _client_net(x.get("dst_ip") or "", nets_ or []) if x.get("dst_ip") and nets_ else None
+            if x["dst_kind"] == "device" and sn and dn and sn["vlan"] == dn["vlan"]:
+                props.append({"kind": "zelfde", "ids": [x["id"]], "keep": None, "new": x, "before": [x],
+                              "why": f"beide apparaten zitten in {sn['name']}; verkeer binnen één VLAN gaat niet door de "
+                                     "gateway, dus deze regel doet niets"})
             continue
         new = {**x, **upd}
         sip, dip = new.get("src_ip"), new.get("dst_ip")
