@@ -92,23 +92,11 @@ def known_clients(sid, active=None):
 
 def forget_in_omada(sid, mac):
     """Probeer het apparaat ook in Omada (Inzicht → Bekende clients) te vergeten. Geeft True bij succes."""
-    mac = norm_mac(mac)
-    tries = [("open", "POST", f"/v1/{{cid}}/sites/{sid}/insight/clients/{mac}/forget"),
-             ("open", "DELETE", f"/v1/{{cid}}/sites/{sid}/insight/clients/{mac}"),
-             ("web", "POST", f"/sites/{sid}/insight/clients/{mac}/forget"),
-             ("web", "DELETE", f"/sites/{sid}/insight/clients/{mac}")]
-    for api, method, path in tries:
-        try:
-            if api == "open":
-                OMADA.call(method, path)
-            elif WEB:
-                WEB.call(method, path, retry=False)
-            else:
-                continue
-            return True
-        except Exception:  # noqa: BLE001
-            continue
-    return False
+    try:
+        OMADA.call("DELETE", f"/v1/{{cid}}/sites/{sid}/clients/{norm_mac(mac)}")   # = 'Vergeten' in Omada
+        return True
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def state():
