@@ -7,6 +7,7 @@
     <button type="button" data-t="" class="on">Alle</button><button type="button" data-t="w">📶 Draadloos</button><button type="button" data-t="b">🔌 Bekabeld</button>
   </div>
   <label class="muted chk"><input type="checkbox" id="on" onchange="filt()" checked> alleen online</label>
+  <button type="button" class="btn2" id="cbtn" onclick="cleanMode()">🧹 Opruimen</button>
   <details class="dd right exp"><summary class="btn2">⬇️ Exporteren <span class="car">▼</span></summary><div class="ddm" style="min-width:200px">
     <a href="#" data-f="csv"><span class="ic">📄</span><span>CSV<small>Excel, ; gescheiden</small></span></a>
     <a href="#" data-f="json"><span class="ic">🧾</span><span>JSON</span></a>
@@ -14,11 +15,21 @@
     <hr><span class="muted" style="padding:2px 10px 6px">Exporteert wat nu gefilterd zichtbaar is.</span>
   </div></details>
 </div>
+<div class="cbar" id="cbar" hidden>
+  <b>Opruimen</b>
+  <label>Offline langer dan <select id="cdays" onchange="filt()">
+    <option value="7">7 dagen</option><option value="30" selected>30 dagen</option><option value="90">3 maanden</option>
+    <option value="180">6 maanden</option><option value="0">maakt niet uit</option></select></label>
+  <label class="chip"><input type="checkbox" id="cnn" onchange="filt()" checked> alleen naamloos</label>
+  <label class="chip"><input type="checkbox" id="crnd" onchange="filt()"> alleen privé-MAC</label>
+  <span class="muted">Online apparaten, apparaten met een eigen wifi-sleutel en apparaten in een ACL-uitzondering kun je niet opruimen (🔒).</span>
+</div>
 <p class="muted" id="sum">{{ total }} bekend · {{ online }} online · {{ nwifi }} draadloos · {{ total - nwifi }} bekabeld</p>
 
 <section class="card tcard">
   <table class="dt" id="dt">
     <thead><tr>
+      <th class="c-sel"><input type="checkbox" id="call" title="Alle zichtbare selecteren" onclick="event.stopPropagation();selAll(this.checked)"></th>
       <th data-k="name" class="sorted">Naam</th>
       <th data-k="type" class="c-type">Type</th>
       <th data-k="ip" class="c-ip">IP</th>
@@ -33,7 +44,9 @@
     <tr data-on="{{ 1 if r.active else 0 }}" data-t="{{ 'w' if r.wireless else 'b' }}" data-s="{{ r.search }}"
         data-name="{{ (r.label or '~' ~ r.mac)|lower }}" data-type="{{ r.desc|lower }}" data-ip="{{ r.ip or '' }}" data-mac="{{ r.mac }}"
         data-vlan="{{ r.vlan or 9999 }}" data-conn="{{ r.conn|lower }}" data-rssi="{{ r.rssi if r.rssi is not none else -999 }}" data-seen="{{ r.seen }}"
-        onclick="if(!event.target.closest('a'))location.href=this.querySelector('a').href">
+        data-named="{{ 1 if r.label else 0 }}" data-rnd="{{ 1 if r.random else 0 }}" data-lock="{{ r.lock }}"
+        onclick="rowClick(event, this)">
+      <td class="c-sel">{% if r.lock %}<span title="Kan niet: {{ r.lock }}">🔒</span>{% else %}<input type="checkbox" class="sel" value="{{ r.mac }}" onchange="cnt()">{% endif %}</td>
       <td class="nm"><span class="ico sm">{{ r.icon }}</span>
         <a href="{{ url_for('client', mac=r.mac) }}">{{ r.label or 'Naamloos' }}</a>
         {% if r.key %}<span class="tag ok" title="Eigen sleutel: {{ r.key.name }}">🔑</span>{% endif %}
@@ -52,6 +65,25 @@
   </table>
   <p class="muted" id="none" style="display:none;padding:14px">Geen apparaten die aan het filter voldoen.</p>
 </section>
+
+<div class="cact" id="cact" hidden>
+  <span id="cn">0 geselecteerd</span>
+  <button type="button" class="ghost" onclick="selAll(false)">Selectie wissen</button>
+  <button type="button" class="danger" onclick="ask()">Opruimen…</button>
+</div>
+<dialog id="cdlg" class="card">
+  <form method="post" action="{{ url_for('clients_forget') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2 style="margin-top:0">Apparaten opruimen</h2>
+    <p>Deze <b id="cdn"></b> verdwijnen uit de portal:</p>
+    <ul id="clist" class="clist"></ul>
+    <label class="chk"><input type="checkbox" name="omada" value="1" checked> Ook in Omada vergeten (Inzicht → Bekende clients)</label>
+    <p class="muted">Komt een apparaat later weer online, dan verschijnt het gewoon opnieuw als nieuw apparaat.</p>
+    <div id="chid"></div>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="danger">Opruimen</button>
+      <button type="button" class="ghost" onclick="cdlg.close()">Annuleren</button></div>
+  </form>
+</dialog>
 
 <style>
   .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px }
@@ -81,6 +113,18 @@
   .sig { display:inline-flex; gap:2px; align-items:flex-end; height:12px; vertical-align:-1px }
   .sig i { width:3px; background:var(--line); border-radius:1px } .sig i:nth-child(1){height:4px} .sig i:nth-child(2){height:7px} .sig i:nth-child(3){height:10px} .sig i:nth-child(4){height:12px}
   .sig.good i { background:var(--ok) } .sig.mid i:nth-child(-n+3) { background:var(--warn) } .sig.bad i:nth-child(-n+2) { background:var(--err) }
+  .c-sel { display:none; width:34px; text-align:center } body.clean .c-sel { display:table-cell }
+  .cbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 14px; margin-bottom:10px; border:1px dashed var(--line);
+          border-radius:12px; background:color-mix(in srgb,var(--acc) 6%,var(--card)) }
+  .cbar select { width:auto } .chip { display:inline-flex; gap:5px; align-items:center; padding:5px 10px; border:1px solid var(--line); border-radius:99px; font-size:13px; cursor:pointer }
+  #cbtn.on { background:var(--acc) !important; color:var(--onacc) !important; border-color:transparent }
+  .cact { position:sticky; bottom:12px; display:flex; gap:10px; align-items:center; justify-content:flex-end; margin-top:10px; padding:10px 14px;
+          background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.12) }
+  .cact #cn { margin-right:auto; font-weight:600 }
+  button.danger { background:var(--err); color:#fff }
+  #cdlg { max-width:520px; width:92vw; border:1px solid var(--line) } #cdlg::backdrop { background:rgba(0,0,0,.35) }
+  .clist { max-height:240px; overflow:auto; margin:6px 0 12px; padding-left:18px; font-size:14px }
+  .dt tbody tr.picked { background:color-mix(in srgb,var(--err) 8%,var(--card)) }
   @media (max-width:1250px) { .dt .c-mac { display:none } }
   @media (max-width:1050px) { .dt .c-type, .dt .c-sig { display:none } }
   @media (max-width:760px) { .dt .c-conn, .dt .c-ip { display:none } .dt td.nm { max-width:180px } }
@@ -91,12 +135,48 @@ try{ const s=JSON.parse(localStorage.getItem('wp-clients')||'{}'); if(s.t!==unde
   if(s.on===false) document.getElementById('on').checked=false; }catch(e){}
 const tb=document.querySelector('#dt tbody'), rows=[...tb.rows];
 function save(){ try{ localStorage.setItem('wp-clients', JSON.stringify({t:T,k:SK,d:SD,on:document.getElementById('on').checked})); }catch(e){} }
+let CLEAN=false;
+function cleanMode(v){
+  CLEAN = v===undefined ? !CLEAN : v;
+  document.body.classList.toggle('clean', CLEAN);
+  document.getElementById('cbtn').classList.toggle('on', CLEAN);
+  document.getElementById('cbar').hidden = !CLEAN;
+  if(CLEAN) document.getElementById('on').checked=false; else selAll(false);
+  filt();
+}
+function rowClick(e, tr){
+  if(e.target.closest('a')) return;
+  if(CLEAN){ const cb=tr.querySelector('.sel'); if(cb && e.target!==cb){ cb.checked=!cb.checked; cnt(); } return; }
+  location.href=tr.querySelector('a').href;
+}
+function vis(){ return rows.filter(r=>r.style.display!=='none'); }
+function selAll(v){ (v?vis():rows).forEach(r=>{ const cb=r.querySelector('.sel'); if(cb) cb.checked=v; }); document.getElementById('call').checked=!!v; cnt(); }
+function cnt(){
+  let n=0; rows.forEach(r=>{ const cb=r.querySelector('.sel'); const on=!!(cb&&cb.checked); r.classList.toggle('picked', on); if(on)n++; });
+  document.getElementById('cn').textContent = n+' geselecteerd';
+  document.getElementById('cact').hidden = !(CLEAN && n);
+}
+function ask(){
+  const pick=rows.filter(r=>{ const cb=r.querySelector('.sel'); return cb&&cb.checked; });
+  const ul=document.getElementById('clist'), hid=document.getElementById('chid'); ul.innerHTML=''; hid.innerHTML='';
+  pick.forEach(r=>{ const li=document.createElement('li'); const nm=r.querySelector('td.nm a').textContent.trim();
+    li.textContent = nm+' · '+r.dataset.mac+' · '+(r.querySelector('td.st').textContent.trim()); ul.appendChild(li);
+    const i=document.createElement('input'); i.type='hidden'; i.name='mac'; i.value=r.dataset.mac; hid.appendChild(i); });
+  document.getElementById('cdn').textContent = pick.length===1 ? '1 apparaat' : pick.length+' apparaten';
+  document.getElementById('cdlg').showModal();
+}
 function filt(){
   const q=document.getElementById('q').value.toLowerCase().trim(), on=document.getElementById('on').checked;
+  const days=+document.getElementById('cdays').value, nn=document.getElementById('cnn').checked, rnd=document.getElementById('crnd').checked;
+  const cut=Date.now()-days*864e5;
   let n=0;
-  rows.forEach(r=>{ const show=(!q||r.dataset.s.includes(q))&&(!on||r.dataset.on==='1')&&(!T||r.dataset.t===T);
+  rows.forEach(r=>{ let show=(!q||r.dataset.s.includes(q))&&(!on||r.dataset.on==='1')&&(!T||r.dataset.t===T);
+    if(CLEAN) show = show && r.dataset.on!=='1' && (!days || (+r.dataset.seen && +r.dataset.seen<cut) || !+r.dataset.seen)
+                     && (!nn || r.dataset.named==='0') && (!rnd || r.dataset.rnd==='1');
+    if(!show){ const cb=r.querySelector('.sel'); if(cb&&cb.checked) cb.checked=false; }
     r.style.display=show?'':'none'; if(show)n++; });
   document.getElementById('none').style.display=n?'none':'';
+  if(typeof cnt==='function') cnt();
   document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on', b.dataset.t===T));
   const p=new URLSearchParams(); if(q)p.set('q',q); if(on)p.set('online','1'); if(T)p.set('t',T);
   document.querySelectorAll('.exp a[data-f]').forEach(a=>a.href='{{ url_for("clients_export", fmt="X") }}'.replace('export.X','export.'+a.dataset.f)+(p.toString()?'?'+p:''));

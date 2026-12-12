@@ -66,6 +66,51 @@ def cfg():
     return _load(CFG_FILE, {})
 
 
+FORGOT_FILE = os.path.join(os.environ.get("DATA_DIR", "/data"), "forgotten.json")
+
+
+def forgotten():
+    """Apparaten die de gebruiker heeft opgeruimd: {mac: ts}. Ze komen pas terug als ze weer online komen."""
+    return _load(FORGOT_FILE, {})
+
+
+def known_clients(sid, active=None):
+    """Omada's bekende (ook offline) clients, zonder wat in de portal is opgeruimd. Komt een opgeruimd
+    apparaat weer online, dan telt het gewoon weer mee."""
+    known = OMADA.known_clients(sid)
+    fg = forgotten()
+    if not fg:
+        return known
+    act = {norm_mac(a["mac"]) for a in (active or [])}
+    back = [m for m in fg if m in act]
+    if back:
+        for m in back:
+            fg.pop(m, None)
+        _save(FORGOT_FILE, fg)
+    return [k for k in known if norm_mac(k["mac"]) not in fg]
+
+
+def forget_in_omada(sid, mac):
+    """Probeer het apparaat ook in Omada (Inzicht → Bekende clients) te vergeten. Geeft True bij succes."""
+    mac = norm_mac(mac)
+    tries = [("open", "POST", f"/v1/{{cid}}/sites/{sid}/insight/clients/{mac}/forget"),
+             ("open", "DELETE", f"/v1/{{cid}}/sites/{sid}/insight/clients/{mac}"),
+             ("web", "POST", f"/sites/{sid}/insight/clients/{mac}/forget"),
+             ("web", "DELETE", f"/sites/{sid}/insight/clients/{mac}")]
+    for api, method, path in tries:
+        try:
+            if api == "open":
+                OMADA.call(method, path)
+            elif WEB:
+                WEB.call(method, path, retry=False)
+            else:
+                continue
+            return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
 def state():
     """Sleutels die door de portal zijn aangemaakt: {naam: {created: ts}}."""
     return _load(STATE_FILE, {"keys": {}})
@@ -747,7 +792,7 @@ def client_rows():
     """Alle apparaten (portal-database + Omada bekend + actief) als platte lijst, één rij per apparaat."""
     c, sid, pid, prof, nets, vname, st = context()
     active_list = OMADA.clients(sid)
-    known = OMADA.known_clients(sid)
+    known = known_clients(sid, active_list)
     active = {norm_mac(x["mac"]): x for x in active_list}
     keys = {e["mac"]: e for e in prof["entries"] if e["mac"]}
     ov_all = overrides()
@@ -823,8 +868,62 @@ def all_clients():
         rows = client_rows()
     except Exception as e:  # noqa: BLE001
         return render_template("error.html", error=e)
+    prot = _protected()
+    for r in rows:
+        r["lock"] = ("online" if r["active"] else "eigen wifi-sleutel" if r["key"] else prot.get(r["mac"], ""))
     return render_template("clients.html", rows=rows, online=sum(r["active"] for r in rows), total=len(rows),
                            nwifi=sum(1 for r in rows if r.get("wireless")))
+
+
+def _protected():
+    """Apparaten die niet opgeruimd mogen worden: {mac: reden}."""
+    out = {}
+    try:
+        a = extras._load_acl()
+        for x in a.get("exceptions", []):
+            for side in ("src", "dst"):
+                if x.get(f"{side}_kind", "device") == "device" and x.get(side):
+                    out[norm_mac(x[side])] = "gebruikt in een ACL-uitzondering"
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+@app.post("/clients/forget")
+@login_required
+@configured
+def clients_forget():
+    c, sid, *_ = context()
+    macs = {norm_mac(m) for m in request.form.getlist("mac") if m}
+    also = request.form.get("omada") == "1"
+    act = {norm_mac(a["mac"]) for a in OMADA.clients(sid)}
+    keys = {e["mac"] for e in context()[3]["entries"] if e["mac"]}
+    prot = _protected()
+    fg = forgotten()
+    done, skipped, in_omada = [], [], 0
+    for mac in macs:
+        why = "online" if mac in act else "eigen wifi-sleutel" if mac in keys else prot.get(mac)
+        if why:
+            skipped.append(f"{(db.device(mac) or {}).get('name') or mac} ({why})")
+            continue
+        name = (db.device(mac) or {}).get("name") or mac
+        if also and forget_in_omada(sid, mac):
+            in_omada += 1
+        fg[mac] = int(time.time())
+        with db._lock, db._conn() as cx:
+            cx.execute("DELETE FROM devices WHERE mac=?", (mac,))
+        db.log(mac, "opgeruimd", f"Apparaat opgeruimd: {name}" + (" (ook in Omada vergeten)" if also else ""), "portal")
+        done.append(name)
+    _save(FORGOT_FILE, fg)
+    msg = f"{len(done)} apparaat/apparaten opgeruimd"
+    if also:
+        msg += f"; {in_omada} ook in Omada vergeten" + (
+            f", {len(done) - in_omada} alleen in de portal verborgen (Omada liet vergeten niet toe)" if in_omada < len(done) else "")
+    msg += ". Komt een opgeruimd apparaat weer online, dan verschijnt het vanzelf opnieuw."
+    flash(msg, "ok")
+    if skipped:
+        flash("Overgeslagen: " + "; ".join(skipped), "err")
+    return redirect(url_for("all_clients"))
 
 
 @app.get("/clients/export.<fmt>")
@@ -1096,7 +1195,8 @@ def _sync_loop():
             if c.get("site"):
                 sid = c["site"]
                 vname = {n["vlan"]: n["name"] for n in OMADA.networks(sid)}
-                _restore(sid, db.sync(OMADA.clients(sid), OMADA.known_clients(sid), vname))
+                act = OMADA.clients(sid)
+                _restore(sid, db.sync(act, known_clients(sid, act), vname))
         except Exception:  # noqa: BLE001
             pass
         time.sleep(300)
