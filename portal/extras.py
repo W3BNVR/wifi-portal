@@ -1367,12 +1367,40 @@ def acl_apply(a, reason="toegepast"):
     # 2. groepen: ontbrekende maken, gewijzigde bijwerken
     gid = {}
     have = {g["name"]: g for g in groups_now if str(g.get("name", "")).startswith(PREFIX)}
+    freed = []
+
+    def free_one(gtype):
+        """Omada-limiet op groepen bereikt: een portal-groep die niet meer nodig is (bv. van een oud IP) eerst
+        weghalen, samen met de vervallen portal-regel(s) die hem nog gebruiken."""
+        for name, g in list(have.items()):
+            if name in want_groups or g.get("type") != gtype:
+                continue
+            for x in [x for x in mine if g["groupId"] in (x.get("sourceIds") or []) + (x.get("destinationIds") or [])]:
+                OMADA.call("DELETE", f"{base}/acls/{x['id']}")
+                mine.remove(x)
+            OMADA.call("DELETE", f"{base}/profiles/groups/{g['type']}/{g['groupId']}")
+            have.pop(name)
+            freed.append(name[len(PREFIX):])
+            return True
+        return False
+
     for name, g in want_groups.items():
         if name in have:
             gid[name] = have[name]["groupId"]
-        else:
-            r = OMADA.call("POST", f"{base}/profiles/groups", json=g)
-            gid[name] = (r or {}).get("id")
+            continue
+        while True:
+            try:
+                r = OMADA.call("POST", f"{base}/profiles/groups", json=g)
+                break
+            except OmadaError as e:
+                if "-33724" not in str(e) and "limit" not in str(e).lower():
+                    raise
+                if not free_one(g.get("type", 0)):
+                    soort = "IP-poort-groepen" if g.get("type") == 1 else "IP-groepen"
+                    raise OmadaError(f"Omada zit aan het maximum aantal {soort} (eigen groepen tellen mee). "
+                                     "Voeg uitzonderingen samen (Optimalisatievoorstel), gebruik waar het kan een heel "
+                                     "VLAN, of verwijder ongebruikte groepen in Omada.") from e
+        gid[name] = (r or {}).get("id")
     if any(v is None for v in gid.values()):
         fresh = {g["name"]: g["groupId"] for g in _groups()}
         gid = {k: v or fresh.get(k) for k, v in gid.items()}
@@ -1430,7 +1458,8 @@ def acl_apply(a, reason="toegepast"):
     a.pop("custom_dirty", None)
     _save_acl(a)
     db.log(None, "acl", f"ACL {reason}: {len(want_rules)} portal-regel(s); {made} nieuw/gewijzigd, {len(gone)} weg, "
-                        f"{len(keep)} ongewijzigd", "portal")
+                        f"{len(keep)} ongewijzigd" + (f"; oude groepen eerst opgeruimd: {', '.join(freed)}" if freed else ""),
+           "portal")
     LAST_APPLY.update(made=made, gone=len(gone), keep=len(keep))
     if wan_err:
         db.log(None, "acl", "Internetregel niet geplaatst: " + "; ".join(wan_err), "portal")
