@@ -1,5 +1,5 @@
-"""Network optimization and explicitly requested RF scans."""
-from flask import render_template, request, redirect, url_for, flash
+"""Read-only network optimization and RF results."""
+from flask import render_template, request
 import app as A
 import extras as X
 from omada import norm_mac
@@ -12,7 +12,7 @@ def channels_for(sid):
         raise ValueError("Unexpected channel data")
     return data
 
-@A.app.route("/netwerkoptimalisatie", methods=["GET","POST"])
+@A.app.get("/netwerkoptimalisatie")
 @A.login_required
 @A.configured
 def optimization_page():
@@ -29,15 +29,6 @@ def optimization_page():
             for ap in group.get("apWithClientInfoList") or []:
                 if ap.get("mac"):
                     aps[ap["mac"]] = ap.get("name") or ap["mac"]
-    if request.method == "POST":
-        mac = request.form.get("mac")
-        if mac in aps and request.form.get("confirm")=="yes":
-            try:
-                X.OMADA.call("POST", f"/v2/{{cid}}/sites/{sid}/aps/{norm_mac(mac)}/start-rf-scan",json={"radioIdList":[0,1]})
-                flash("RF-scan gestart. Vernieuw de pagina na afloop.","ok")
-            except Exception:
-                flash("RF-scan kon niet worden gestart.","err")
-        return redirect(url_for("optimization_page"))
     try:
         clients = X.clients(fresh=request.args.get("refresh")=="1")
     except Exception:
