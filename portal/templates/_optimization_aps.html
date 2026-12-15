@@ -1,0 +1,40 @@
+<style>
+.rf .ap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px}
+.rf .ap-card{border:1px solid var(--line);border-radius:8px;overflow:hidden;min-width:0;background:var(--card)}
+.rf .ap-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;color:#fff;background:#24384e}
+.rf .ap-head b{font-size:13px;overflow-wrap:anywhere}.rf .ap-status{font-size:11px;white-space:nowrap;padding:3px 6px;border-radius:20px;background:#526579;color:#fff}.rf .ap-status.online{background:#087f3d}
+.rf .ap-body{padding:10px 12px}.rf .ap-radio{display:grid;grid-template-columns:48px 30px minmax(60px,1fr) 35px;align-items:center;gap:6px;margin:9px 0;font-size:12px}
+.rf .ap-band{font-weight:650;color:var(--acc)}.rf .ap-radio .track{min-width:35px}.rf .ap-radio .load{grid-template-columns:minmax(30px,1fr) 32px;gap:5px}
+.rf .ap-rssi{display:flex;height:12px;border-radius:5px;overflow:hidden;background:var(--hover);margin:7px 0}.rf .ap-rssi span{height:100%}
+.rf .ap-stats{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:10px;margin-top:10px;font-size:12px}
+.rf .ap-stats b{font-size:17px}.rf .ap-advice{border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:12px;min-height:44px}
+.rf .ap-advice.ok{color:var(--ok)}.rf .ap-advice.warn{color:var(--warn)}.rf .ap-advice.neutral{color:var(--mute)}
+.rf .ap-overview{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.rf .ap-overview span{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12px}.rf .ap-overview b{font-size:14px}
+.rf .ap-key{font-size:11px;color:var(--mute);display:flex;gap:9px;flex-wrap:wrap}.rf .ap-key i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px}
+</style>
+<section class="card" id="accesspoint-prestaties">
+<h2>Accesspoint-prestaties</h2>
+<p class="hint">Actuele Omada-gegevens &middot; kanaalbelasting en verbonden clients per radio, signaalkwaliteit per AP.</p>
+<div class="ap-overview"><span><b>{{ performance.aps|length }}</b> accesspoints</span><span>Gem. kanaalbelasting <b>{{ performance.mean ~ '%' if performance.mean is not none else '&mdash;'|safe }}</b> ({{ performance.measured_radios }} radio's)</span><span><b>{{ performance.busy }}</b> radio's &ge;70%</span></div>
+<div class="ap-grid">
+{% for ap in performance.aps %}
+<div class="ap-card"><div class="ap-head"><b>{{ ap.name }}</b><span class="ap-status {{ 'online' if ap.status==1 else '' }}">{{ 'Online' if ap.status==1 else 'Status onbekend' if ap.status is none else 'Niet online' }}</span></div>
+<div class="ap-body">
+<div class="hint">{{ ap.model or 'Accesspoint' }}</div>
+<div class="ap-radio hint"><span>Band</span><span>CH</span><span>Belasting</span><span>Clients</span></div>
+{% for r in ap.radios %}
+<div class="ap-radio"><span class="ap-band">{{ r.band }}</span><b>{{ r.channel if r.channel is not none else '?' }}</b>{{ bar(r.util) }}<b style="text-align:right">{{ r.clients|int if r.clients is not none else '?' }}</b></div>
+{% else %}<div class="hint">Geen radiogegevens beschikbaar.</div>{% endfor %}
+<div class="ap-stats"><span>Clients (lijst)<br><b>{{ ap.clients if performance.clients_available else '&mdash;'|safe }}</b></span><span style="text-align:right">Zwakste RSSI<br><b>{{ '%g'|format(ap.weakest) ~ ' dBm' if ap.weakest is not none else '&mdash;'|safe }}</b></span></div>
+{% if performance.clients_available and ap.clients %}
+<div class="ap-rssi" role="img" aria-label="{{ ap.signals.good }} goed, {{ ap.signals.fair }} redelijk, {{ ap.signals.weak }} zwak, {{ ap.signals.unknown }} onbekend">
+{% for k,col in [('good','#16a34a'),('fair','#eab308'),('weak','#ef334f'),('unknown','#94a3b8')] %}<span style="width:{{ 100*ap.signals[k]/ap.clients }}%;background:{{ col }}"></span>{% endfor %}
+</div>
+<div class="ap-key">{% for k,col,label in [('good','#16a34a','Goed'),('fair','#eab308','Redelijk'),('weak','#ef334f','Zwak'),('unknown','#94a3b8','Onbekend')] %}{% if k!='unknown' or ap.signals[k] %}<span><i style="background:{{ col }}"></i>{{ ap.signals[k] }} {{ label }}</span>{% endif %}{% endfor %}</div>
+{% else %}<div class="hint">Geen client-signaalverdeling beschikbaar.</div>{% endif %}
+<div class="ap-advice {{ ap.severity }}">{{ ap.advice }}</div>
+</div></div>
+{% else %}<p class="hint">Geen accesspoints beschikbaar.</p>{% endfor %}
+</div>
+<p class="hint">RSSI: goed &ge;&minus;60, redelijk &minus;70 tot &lt;&minus;60, zwak &lt;&minus;70 dBm. Radiotellingen en clientlijst kunnen door meetmoment verschillen. Kanaalbelasting is geen directe interferentiemeting. {% if performance.unmatched %}{{ performance.unmatched }} clients konden niet aan een AP worden gekoppeld.{% endif %}</p>
+</section>

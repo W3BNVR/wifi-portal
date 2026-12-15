@@ -27,10 +27,7 @@
 <div class="card"><div class="hint">Drukke radio's (70%+)</div><div class="num">{{ result.radios|rejectattr('util','none')|selectattr('util','ge',70)|list|length if result.radio_measured else '?' }}</div></div>
 </div>
 {% include "_optimization_channels.html" %}
-<section class="card"><h2>RF-meetresultaten per accesspoint</h2><p class="hint">Alleen beschikbare Omada-meetresultaten (maximaal 24 uur oud, 20 MHz). Het portaal start geen scans.</p>
-<div class="scanrows">{% for mac,name in aps.items() %}<div class="scanbox"><h3>{{ name }}</h3>
-{% for band,rows in plans.items() %}{% for r in rows if r.mac==mac %}<div class="hint"><b>{{ band }}</b> &middot; {{ 'Scan bezig' if r.status==2 else ('Meetgegevens beschikbaar' if r.scan else 'Geen recente bruikbare metingen') }}</div>{% if r.scan %}<details><summary>{{ r.scan|length }} gemeten kanalen</summary>{% for c,u in r.scan %}<div class="scanline"><b>CH {{ c }}</b>{{ bar(u) }}</div>{% endfor %}</details>{% endif %}{% endfor %}{% endfor %}
-</div>{% else %}<p class="hint">Geen accesspoints beschikbaar.</p>{% endfor %}</div></section>
+{% include "_optimization_aps.html" %}
 {% include "_optimization_signal.html" %}
 </div>
 {% endblock %}

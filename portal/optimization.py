@@ -5,6 +5,7 @@ import extras as X
 from omada import norm_mac
 from optimization_rules import analyze
 from channel_plan import plan
+from ap_performance import performance
 
 def channels_for(sid):
     data = X.OMADA.call("GET", f"/v1/{{cid}}/sites/{sid}/dashboard/channels")
@@ -29,12 +30,20 @@ def optimization_page():
             for ap in group.get("apWithClientInfoList") or []:
                 if ap.get("mac"):
                     aps[ap["mac"]] = ap.get("name") or ap["mac"]
+    clients_available = True
     try:
         clients = X.clients(fresh=request.args.get("refresh")=="1")
     except Exception:
         clients = []
+        clients_available = False
         errors.append("Clientgegevens konden niet worden opgehaald.")
     result = analyze(clients, channels, int(X.cfg_get("signal_threshold",-72)))
+    try:
+        devices = list(X.OMADA.pages(f"/v1/{{cid}}/sites/{sid}/devices"))
+    except Exception:
+        devices = []
+        errors.append("AP-statusgegevens konden niet worden opgehaald.")
+    ap_stats = performance(devices, result["radios"], clients if clients_available else None)
     scans = {}
     for mac in aps:
         try:
@@ -42,4 +51,4 @@ def optimization_page():
             scans[mac] = raw if isinstance(raw,dict) else {}
         except Exception:
             scans[mac] = {}
-    return render_template("optimization.html",result=result,errors=errors,threshold=X.cfg_get("signal_threshold",-72),plans=plan(result["radios"],scans),aps=aps)
+    return render_template("optimization.html",result=result,errors=errors,threshold=X.cfg_get("signal_threshold",-72),plans=plan(result["radios"],scans),aps=aps,performance=ap_stats)
