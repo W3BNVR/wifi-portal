@@ -36,7 +36,6 @@
 <div class="scanrows">{% for mac,name in aps.items() %}<div class="scanbox"><h3>{{ name }}</h3>
 {% for band,rows in plans.items() %}{% for r in rows if r.mac==mac %}<div class="hint"><b>{{ band }}</b> &middot; {{ 'Scan bezig' if r.status==2 else ('Meetgegevens beschikbaar' if r.scan else 'Geen recente bruikbare metingen') }}</div>{% if r.scan %}<details><summary>{{ r.scan|length }} gemeten kanalen</summary>{% for c,u in r.scan %}<div class="scanline"><b>CH {{ c }}</b>{{ bar(u) }}</div>{% endfor %}</details>{% endif %}{% endfor %}{% endfor %}
 </div>{% else %}<p class="hint">Geen accesspoints beschikbaar.</p>{% endfor %}</div></section>
-<section class="card"><h2>Signaalkwaliteit</h2>{% set known=result.wifi|rejectattr('rssi','none')|list %}{% for label,n,col in [('Sterk',known|selectattr('rssi','ge',-60)|list|length,'green'),('Redelijk',known|selectattr('rssi','ge',-72)|selectattr('rssi','lt',-60)|list|length,'yellow'),('Zwak',known|selectattr('rssi','lt',-72)|list|length,'red')] %}<div class="scanline" style="grid-template-columns:80px 1fr 40px"><span>{{ label }}</span><div class="track"><span class="fill {{ col }}" style="width:{{ 100*n/result.measured if result.measured else 0 }}%"></span></div><b>{{ n }}</b></div>{% endfor %}
-<details><summary>Alle WiFi-clients ({{ result.wifi|length }})</summary><div class="scroll"><table class="table"><tr><th>Apparaat</th><th>AP</th><th>RSSI</th></tr>{% for c in result.wifi %}<tr><td>{{ c.name }}</td><td>{{ c.ap }}</td><td>{{ c.rssi if c.rssi is not none else '?' }} dBm</td></tr>{% endfor %}</table></div></details></section>
+{% include "_optimization_signal.html" %}
 </div>
 {% endblock %}

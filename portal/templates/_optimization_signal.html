@@ -1,0 +1,88 @@
+{% set known=result.wifi|rejectattr('rssi','none')|list %}
+{% set good=known|selectattr('rssi','ge',-60)|list|length %}
+{% set fair=known|selectattr('rssi','ge',-70)|selectattr('rssi','lt',-60)|list|length %}
+{% set weak=known|selectattr('rssi','lt',-70)|list|length %}
+{% set total=result.wifi|length %}
+{% set unknown=total-known|length %}
+{% set gp=100*good/total if total else 0 %}
+{% set fp=100*(good+fair)/total if total else 0 %}
+{% set wp=100*(good+fair+weak)/total if total else 0 %}
+{% macro meter(v) %}
+<div class="sig-meter" {% if v is not none %}role="img" aria-label="RSSI {{ '%g'|format(v) }} dBm" title="{{ '%g'|format(v) }} dBm"{% else %}aria-label="Geen RSSI-meting"{% endif %}>
+  <span class="sig-bound sig-b1"></span><span class="sig-bound sig-b2"></span>
+  {% if v is not none %}<span class="sig-marker" style="--pos:{{ [100,[0,(v+100)*100/70]|max]|min|round(4) }}%"></span>{% endif %}
+</div>
+{% endmacro %}
+<style>
+.rf .sig-section{--sg-good:#16a34a;--sg-fair:#eab308;--sg-weak:#ef334f;--sg-unknown:#94a3b8}
+.rf .sig-head{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.rf .sig-panel{border:1px solid var(--line);border-radius:9px;padding:12px;min-width:0;background:var(--card)}
+.rf .sig-panel h3{margin:0 0 10px;font-size:14px}
+.rf .sig-overview{display:flex;align-items:center;gap:14px}
+.rf .sig-donut{flex:0 0 94px;width:94px;height:94px;display:grid;place-items:center;border-radius:50%;background:conic-gradient(var(--sg-good) 0% var(--gp),var(--sg-fair) var(--gp) var(--fp),var(--sg-weak) var(--fp) var(--wp),var(--sg-unknown) var(--wp) 100%)}
+.rf .sig-hole{width:67px;height:67px;border-radius:50%;display:grid;place-content:center;text-align:center;background:var(--card);line-height:1.15}
+.rf .sig-hole b{font-size:23px}.rf .sig-hole small{color:var(--mute)}
+.rf .sig-counts{flex:1;min-width:0;display:grid;gap:6px;font-size:12px}
+.rf .sig-count{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.rf .sig-count span{display:flex;align-items:center;gap:5px}.rf .sig-dot{display:inline-block;width:10px;height:10px;flex:none;border-radius:50%;background:var(--sg)}
+.rf .sig-good{--sg:var(--sg-good)}.rf .sig-fair{--sg:var(--sg-fair)}.rf .sig-weak{--sg:var(--sg-weak)}.rf .sig-unknown{--sg:var(--sg-unknown)}
+.rf .sig-scale{position:relative;height:20px;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
+.rf .sig-scale span{position:absolute;white-space:nowrap;transform:translateX(-50%)}.rf .sig-scale span:first-child{transform:none;left:0}.rf .sig-scale span:last-child{transform:translateX(-100%);left:100%}
+.rf .sig-meter{height:13px;border-radius:7px;position:relative;background:linear-gradient(to right,#f52f50 0%,#fb923c 42.857143%,#facc15 42.857143%,#eab308 57.142857%,#84cc16 57.142857%,#16a34a 100%);margin:4px 2px}
+.rf .sig-bound{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.9);z-index:1}.rf .sig-b1{left:42.857143%}.rf .sig-b2{left:57.142857%}
+.rf .sig-marker{position:absolute;left:var(--pos);top:-4px;bottom:-4px;width:7px;border-radius:3px;background:#fff;border:2px solid #142337;transform:translateX(-50%);box-shadow:0 0 0 1px rgba(255,255,255,.8);z-index:2}
+.rf .sig-zones{display:grid;grid-template-columns:3fr 1fr 3fr;gap:2px;text-align:center;font-size:11px;font-weight:650;margin-top:8px}
+.rf .sig-zones span{padding:4px 0;border-radius:4px;background:color-mix(in srgb,var(--sg) 16%,var(--card));color:var(--ink)}
+.rf .sig-advice{background:color-mix(in srgb,var(--acc) 6%,var(--card));border-color:color-mix(in srgb,var(--acc) 24%,var(--line))}
+.rf .sig-advice p{max-width:none!important;margin:5px 0;font-size:12px}
+.rf .sig-table{width:100%;border-collapse:separate;border-spacing:0;min-width:760px;font-size:13px}
+.rf .sig-table th{background:#24384e;color:#fff;font-weight:650;padding:9px 10px;border:0;text-align:left}
+.rf .sig-table th:first-child{border-radius:6px 0 0 6px}.rf .sig-table th:last-child{border-radius:0 6px 6px 0}
+.rf .sig-table td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.rf .sig-table tr:hover td{background:var(--hover)}.rf .sig-table td:nth-child(3){width:34%;min-width:220px}
+.rf .sig-ap{color:var(--mute);font-size:12px}.rf .sig-rssi{white-space:nowrap;font-variant-numeric:tabular-nums;font-weight:600}
+.rf .sig-badge{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:3px 8px;border-radius:20px;font-size:12px;font-weight:650;background:color-mix(in srgb,var(--sg) 17%,var(--card));color:var(--ink)}
+.rf .sig-badge .sig-dot{width:7px;height:7px}.rf .sig-unmeasured .sig-meter{background:var(--hover)}.rf .sig-unmeasured .sig-bound{display:none}
+.rf .sig-section details>summary{margin:4px 0 10px;font-weight:650}
+@media(max-width:1150px){.rf .sig-head{grid-template-columns:repeat(2,minmax(0,1fr))}.rf .sig-advice{grid-column:1/-1}}
+@media(max-width:680px){.rf .sig-head{grid-template-columns:1fr}.rf .sig-advice{grid-column:auto}}
+</style>
+<section class="card sig-section" id="signaalkwaliteit">
+  <h2>Signaalkwaliteit WiFi-clients</h2>
+  <div class="sig-head">
+    <div class="sig-panel"><h3>Verbonden apparaten</h3><div class="sig-overview">
+      <div class="sig-donut" role="img" aria-label="{{ good }} goed, {{ fair }} redelijk, {{ weak }} zwak, {{ unknown }} onbekend" style="--gp:{{ gp }}%;--fp:{{ fp }}%;--wp:{{ wp }}%"><div class="sig-hole"><b>{{ total }}</b><small>clients</small></div></div>
+      <div class="sig-counts">
+        {% for label,n,cls in [('Goed',good,'sig-good'),('Redelijk',fair,'sig-fair'),('Zwak',weak,'sig-weak'),('Onbekend',unknown,'sig-unknown')] %}
+        {% if n or label!='Onbekend' %}<div class="sig-count"><span><i class="sig-dot {{ cls }}"></i>{{ label }}</span><b>{{ n }}</b></div>{% endif %}
+        {% endfor %}
+      </div>
+    </div></div>
+    <div class="sig-panel"><h3>RSSI-beoordeling</h3>
+      <div class="sig-scale"><span>&minus;100</span><span style="left:42.857143%">&minus;70</span><span style="left:57.142857%">&minus;60</span><span>&minus;30 dBm</span></div>
+      {{ meter(none) }}
+      <div class="sig-zones"><span class="sig-weak">Zwak</span><span class="sig-fair">Redelijk</span><span class="sig-good">Goed</span></div>
+      <div class="hint">Zwak &lt; &minus;70 &middot; Redelijk &minus;70 tot &lt; &minus;60 &middot; Goed &ge; &minus;60 dBm</div>
+    </div>
+    <div class="sig-panel sig-advice"><h3>Advies</h3>
+      {% if known %}<p><b>{{ weak }}</b> van {{ known|length }} gemeten clients hebben een zwak signaal.</p>
+      {% if weak %}<p>Controleer bij deze apparaten de afstand, obstakels en dekking van nabije AP's.</p>{% else %}<p>Geen zwakke signalen in de huidige meting.</p>{% endif %}
+      <p><b>{{ (100*good/(known|length))|round(0)|int }}%</b> van gemeten clients heeft een goed signaal.</p>
+      {% else %}<p>Geen RSSI-metingen beschikbaar.</p>{% endif %}
+      {% if unknown %}<p>{{ unknown }} clients zonder meting.</p>{% endif %}
+    </div>
+  </div>
+  <details open><summary>Alle WiFi-clients ({{ total }})</summary>
+    <div class="scroll"><table class="sig-table">
+      <thead><tr><th>Apparaat</th><th>Accesspoint</th><th>Signaal (RSSI)</th><th>RSSI</th><th>Kwaliteit</th></tr></thead>
+      <tbody>
+      {% for c in result.wifi %}{% set v=c.rssi %}
+      {% set cls='sig-unknown' if v is none else ('sig-good' if v>=-60 else ('sig-fair' if v>=-70 else 'sig-weak')) %}
+      {% set label='Onbekend' if v is none else ('Goed' if v>=-60 else ('Redelijk' if v>=-70 else 'Zwak')) %}
+      <tr><td>{{ c.name }}</td><td class="sig-ap">{{ c.ap }}</td><td class="{{ 'sig-unmeasured' if v is none else '' }}">{{ meter(v) }}</td><td class="sig-rssi">{{ '%g'|format(v) ~ ' dBm' if v is not none else '&mdash;'|safe }}</td><td><span class="sig-badge {{ cls }}"><i class="sig-dot"></i>{{ label }}</span></td></tr>
+      {% else %}<tr><td colspan="5">Geen actieve draadloze clients beschikbaar.</td></tr>{% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+  <div class="hint">Schaal: &minus;100 tot &minus;30 dBm. Waarden buiten de schaal staan aan de uiteinden; de exacte RSSI blijft zichtbaar. Dit is een momentopname, geen meting van doorvoersnelheid. De ingestelde waarschuwingsgrens elders in het portaal blijft ongewijzigd.</div>
+</section>
