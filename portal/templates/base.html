@@ -190,6 +190,7 @@
   <a class="nl {{ 'on' if ep == 'acllog_page' }}" href="{{ url_for('acllog_page') }}">{{ ic.i('list') }}ACL-logboek</a>
   <a class="nl {{ 'on' if ep == 'mdns_page' }}" href="{{ url_for('mdns_page') }}">{{ ic.i('wifi') }}mDNS / Bonjour</a>
   <a class="nl {{ 'on' if ep == 'health_page' }}" href="{{ url_for('health_page') }}">{{ ic.i('activity') }}Netwerkgezondheid</a>
+  <a class="nl {{ 'on' if ep == 'optimization_page' }}" href="{{ url_for('optimization_page') }}">{{ ic.i('activity') }}Netwerkoptimalisatie</a>
   <a class="nl {{ 'on' if ep == 'maintenance' }}" data-nohash="backup" href="{{ url_for('maintenance') }}">{{ ic.i('wrench') }}Onderhoud</a>
   <a class="nl" data-hash="backup" data-ep="{{ ep }}" href="{{ url_for('maintenance') }}#backup">{{ ic.i('database') }}Back-ups</a>
   <div class="sg">NetMap</div>

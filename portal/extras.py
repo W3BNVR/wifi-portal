@@ -1827,6 +1827,7 @@ if os.environ.get("PORTAL_NO_SYNC") != "1":
 import dashboard  # noqa: E402,F401  - startpagina
 import aplock  # noqa: E402,F401  - AP vastzetten + AP-scan
 import netmap_portal  # noqa: E402,F401  - NetMap (netwerkkaart) in de portal
+import optimization  # noqa: E402,F401
 import health  # noqa: E402,F401  - netwerkgezondheid, Homey-meldingen, weekrapport
 import acllog  # noqa: E402,F401  - ACL-logboek (syslog van de gateway)
 import mdns  # noqa: E402,F401  - mDNS-regels tussen VLAN's (uitleg + beheer)

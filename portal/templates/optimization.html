@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_icons.html" as ic %}
+{% block pagetitle %}Netwerkoptimalisatie{% endblock %}
+{% block topmeta %}{{ result.measured }} clients met RSSI · {{ result.radio_measured }} radio's met kanaalbelasting{% endblock %}
+{% block body %}
+<section class="card">
+<div class="ch"><h2>{{ ic.i('activity', 22) }} Verbeterpunten</h2><a class="ghost2" href="{{ url_for('optimization_page', refresh=1) }}">Nu analyseren</a></div>
+<p class="muted">Advies op basis van actuele Omada-data. Er worden geen netwerkinstellingen gewijzigd. RSSI-grens: {{ threshold }} dBm.</p>
+{% for error in errors %}<p style="color:var(--warn)">{{ error }}</p>{% endfor %}
+<div class="g2">
+{% for level in ['Hoog','Middel','Info'] %}
+<div class="row"><strong>{{ result.findings|selectattr('level','equalto',level)|list|length }}</strong> · {{ level }}</div>
+{% endfor %}
+</div>
+{% for f in result.findings %}
+<div class="row"><strong style="color:var(--{{ 'err' if f.level == 'Hoog' else ('warn' if f.level == 'Middel' else 'mute') }})">{{ f.level }}</strong> · <strong>{{ f.subject }}</strong><div>{{ f.evidence }}</div><div class="muted">{{ f.advice }}</div></div>
+{% else %}<p class="muted">{% if result.measured or result.radio_measured %}Geen verbeterpunten gevonden binnen de beschikbare metingen.{% else %}Onvoldoende meetgegevens voor een beoordeling.{% endif %}</p>{% endfor %}
+</section>
+<section class="card"><h2>Kanalen en accesspoints</h2>
+<div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr><th>AP</th><th>Band</th><th>Kanaal</th><th>Bezetting</th><th>Clients</th></tr></thead><tbody>
+{% for r in result.radios %}<tr><td>{{ r.name }}</td><td>{{ r.band }}</td><td>{{ r.channel if r.channel is not none else '—' }}</td><td>{{ r.util if r.util is not none else '—' }}{% if r.util is not none %}%{% endif %}</td><td>{{ r.clients if r.clients is not none else '—' }}</td></tr>{% else %}<tr><td colspan="5">Geen radiogegevens beschikbaar.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card"><h2>WiFi-clients</h2><div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr><th>Apparaat</th><th>Accesspoint</th><th>RSSI</th></tr></thead><tbody>
+{% for c in result.wifi %}<tr><td>{{ c.name }}</td><td>{{ c.ap }}</td><td>{{ c.rssi if c.rssi is not none else 'Onbekend' }}{% if c.rssi is not none %} dBm{% endif %}</td></tr>{% else %}<tr><td colspan="3">Geen actieve draadloze clients beschikbaar.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="card"><h2>Niet beoordeeld</h2><p class="muted">Kanaalbreedte, zendvermogen, roaming, retries, DHCP-capaciteit en beveiliging worden niet automatisch beoordeeld zonder betrouwbare aanvullende meetgegevens. Een momentopname is geen bewijs van structurele interferentie.</p></section>
+{% endblock %}
