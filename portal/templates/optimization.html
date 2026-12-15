@@ -50,9 +50,23 @@
 {% else %}<p class="small">Geen radiogegevens beschikbaar.</p>{% endfor %}
 </div>{% endif %}{% endfor %}
 </div></section>
-<section class="card panel"><h2>Vergelijking per accesspoint</h2><p class="small">Groen gemarkeerd: laagste gemeten belasting binnen dit AP. Dit is geen automatische bandkeuze; bereik en clientondersteuning tellen ook mee.</p>
-<div class="grid">{% for ap in result.radios|groupby('name') %}{% set known=ap.list|rejectattr('util','none')|sort(attribute='util')|list %}
-<div><h3>{{ ap.grouper }}</h3>{% for r in ap.list %}<div class="radio"><div class="spread"><span>{{ r.band }} · CH {{ r.channel }}</span><strong>{{ '%g'|format(r.util) ~ '%' if r.util is not none else '—' }}</strong></div>{{ bar(r.util) }}{% if known|length > 1 and r.util is not none and r.util == known[0].util %}<span class="small best">Rustigste gemeten band</span>{% endif %}</div>{% endfor %}</div>
+<section class="card panel"><h2>Huidig kanaal versus kanaaladvies per accesspoint</h2>
+<p style="max-width:none;width:auto;color:var(--mute);font-size:13px">Per band: huidig kanaal, gemeten belasting en advies. Een vrij kanaal in je eigen netwerk is niet automatisch vrij van buren.</p>
+<div class="grid">{% for ap in result.radios|groupby('name') %}
+<div style="border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0"><h3 style="margin:0 0 8px">{{ ap.grouper }}</h3>
+{% for band in ['2,4 GHz','5 GHz','6 GHz'] %}{% set rows=ap.list|selectattr('band','equalto',band)|list %}{% if rows or band != '6 GHz' %}
+<div class="radio"><strong>{{ band }}</strong>
+{% for r in rows %}
+{% set peers=result.radios|selectattr('band','equalto',band)|selectattr('channel','equalto',r.channel)|list %}
+<div class="spread" style="margin:6px 0"><span class="chip">HUIDIG: <b>kanaal {{ r.channel if r.channel is not none else 'â€”' }}</b></span><b>{{ '%g'|format(r.util) ~ '%' if r.util is not none else 'â€”' }}</b></div>{{ bar(r.util) }}
+<div style="margin:8px 0 4px;font-size:13px"><b>Rustigste kanaal:</b> <span class="muted">niet gemeten â€” RF-scan nodig</span></div>
+{% if band=='2,4 GHz' %}{% set used=result.radios|selectattr('band','equalto',band)|map(attribute='channel')|map('string')|list %}
+<div class="spread"><span class="small">Kanaalplan (20 MHz)</span><span>{% for c in ['1','6','11'] %}<span class="chip" style="{{ 'border-color:var(--warn)' if c in used else 'border-color:var(--ok)' }}">{{ c }}{% if c==r.channel|string %} Â· huidig{% endif %}</span>{% endfor %}</span></div>
+{% if peers|length>1 %}<div class="small" style="color:var(--warn)">Advies: {{ peers|length }} APâ€™s delen kanaal {{ r.channel }}. Test {% for c in ['1','6','11'] if c not in used %}{{ c }} {% else %}een ander 1/6/11-kanaal {% endfor %}bij overlappende dekking.</div>{% endif %}
+{% elif peers|length>1 %}<div class="small" style="color:var(--warn)">Advies: {{ peers|length }} APâ€™s delen kanaal {{ r.channel }}. Controleer kanaalbreedte en dekking; scan een ander toegestaan kanaalblok.</div>
+{% elif r.util is not none and r.util<40 %}<div class="small best">Advies: voorlopig behouden; huidige belasting laag.</div>{% endif %}
+{% else %}<div class="small">Geen actuele radiogegevens</div>{% endfor %}
+</div>{% endif %}{% endfor %}</div>
 {% else %}<p class="small">Geen AP-data.</p>{% endfor %}</div></section>
 <section class="card panel"><h2>Kanaalverdeling &amp; advies</h2><p class="small">AP's op dezelfde band zijn normaal. Gelijke of overlappende kanalen kunnen concurreren als de dekking overlapt.</p>
 {% for band in ['2,4 GHz','5 GHz','6 GHz'] %}{% set radios=result.radios|selectattr('band','equalto',band)|rejectattr('channel','none')|list %}{% if radios %}
