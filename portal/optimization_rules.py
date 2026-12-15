@@ -27,7 +27,7 @@ def analyze(clients, channels, threshold=-72):
             for ap in aps:
                 name = ap.get("name") or ap.get("mac") or "Onbekend"
                 util = number(ap.get("channelUtilization"), 0, 100)
-                radios.append(dict(name=name, band=band, channel=channel, util=util, clients=ap.get("clientNum")))
+                radios.append(dict(mac=ap.get("mac"), name=name, band=band, channel=channel, util=util, clients=ap.get("clientNum")))
                 if util is not None and util >= 70:
                     add("Hoog" if util >= 85 else "Middel", name, f"{band}, kanaal {channel}: {util:g}% bezet",
                         "Controleer langdurige kanaalbelasting en naburige netwerken; overweeg een rustiger kanaal.")
