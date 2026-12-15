@@ -1,0 +1,56 @@
+<style>
+.rf .cp-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.rf .cp-title{flex:1 1 270px;min-width:0}.rf .cp-title h2{margin-bottom:5px}
+.rf .cp-info{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+.rf .cp-caption{font-size:11px;color:var(--mute);font-weight:600;margin-bottom:5px}
+.rf .cp-counts{display:flex;flex-wrap:wrap;gap:8px}.rf .cp-count{text-align:center;font-size:11px;color:var(--mute)}
+.rf .cp-chip{display:block;min-width:46px;padding:3px 8px;border-radius:5px;font-weight:700;font-size:13px;border:1px solid color-mix(in srgb,var(--cc) 48%,var(--line));background:color-mix(in srgb,var(--cc) 14%,var(--card));color:var(--ink)}
+.rf .cp-legend{display:grid;grid-template-columns:repeat(2,auto);gap:4px 10px;font-size:11px;color:var(--mute)}
+.rf .cp-dot{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px}
+.rf .cp-table{min-width:780px;width:100%;border-collapse:separate;border-spacing:0;font-size:13px;table-layout:auto}
+.rf .cp-table th{background:#24384e;color:white;font-weight:650;padding:10px 12px;text-align:left;border:0}
+.rf .cp-table th:first-child{border-radius:6px 0 0 6px}.rf .cp-table th:last-child{border-radius:0 6px 6px 0}
+.rf .cp-table td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.rf .cp-table tbody tr:last-child td{border-bottom:0}.rf .cp-table tbody tr:hover td{background:var(--hover)}
+.rf .cp-ap{display:flex;align-items:center;gap:8px}.rf .cp-ap svg{flex:none;color:var(--acc)}
+.rf .cp-pair{display:grid;grid-template-columns:40px 24px 40px;align-items:center;justify-items:center;gap:4px;width:max-content}
+.rf .cp-pair .channel{min-width:37px;font-size:17px}.rf .cp-arrow{color:var(--acc);font-size:22px;font-weight:800;line-height:1;text-align:center}
+.rf .cp-action{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:16px;white-space:nowrap;font-size:12px;font-weight:650;background:color-mix(in srgb,var(--badge) 14%,var(--card));color:var(--badge)}
+.rf .cp-load{min-width:130px}.rf .cp-rf{white-space:nowrap}.rf .cp-sub{display:block;color:var(--mute);font-size:11px;margin-top:3px}
+</style>
+{% for band,rows in plans.items() %}
+{% set proposed=rows|rejectattr('proposal','none')|list %}
+<section class="card">
+  <div class="cp-head">
+    <div class="cp-title"><h2>{{ band }} &mdash; kanaalplan</h2>
+      <p class="hint">{% if band=='2,4 GHz' %}Spreidingsvoorstel over 1/6/11 (20 MHz). Zonder RF-metingen is dit een voorlopig plan, geen bewezen optimale kanaalkeuze.{% else %}Voorlopig behouden: controleer kanaalbreedte, DFS en onderlinge dekking voordat je kanalen wijzigt.{% endif %}</p>
+    </div>
+    <div class="cp-info">
+      <div><div class="cp-caption">Kanaalverdeling &middot; voorgesteld</div>
+      <div class="cp-counts">
+        {% for group in proposed|groupby('proposal') %}
+        <div class="cp-count"><span class="cp-chip" style="--cc:{{ ['#16a34a','#2563eb','#9333ea','#0891b2','#d97706'][loop.index0%5] }}">CH {{ group.grouper|int }}</span>{{ group.list|length }} AP{{ "'s" if group.list|length != 1 else '' }}</div>
+        {% else %}<span class="hint">Geen voorstel</span>{% endfor %}
+      </div></div>
+      <div><div class="cp-caption">Kanaalbelasting</div><div class="cp-legend"><span><i class="cp-dot green"></i>&lt;40%</span><span><i class="cp-dot yellow"></i>40&ndash;&lt;70%</span><span><i class="cp-dot orange"></i>70&ndash;&lt;85%</span><span><i class="cp-dot red"></i>&ge;85%</span></div></div>
+    </div>
+  </div>
+  <div class="scroll"><table class="cp-table">
+    <thead><tr><th>Accesspoint</th><th>Kanaal (huidig &rarr; voorstel)</th><th>Belasting</th><th>Rustigste RF-kanaal (20 MHz)</th><th>Advies</th></tr></thead>
+    <tbody>
+    {% for r in rows|sort(attribute='name') %}
+    {% set current=r.channel|int(default=0) %}
+    {% set valid=current>0 and r.proposal is not none %}
+    {% set changed=valid and current!=r.proposal|int %}
+    <tr>
+      <td><div class="cp-ap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9a14 14 0 0 1 18 0M6 13a9 9 0 0 1 12 0M9 17a4 4 0 0 1 6 0"/><circle cx="12" cy="21" r="1" fill="currentColor" stroke="none"/></svg><strong>{{ r.name }}</strong></div></td>
+      <td><div class="cp-pair"><span class="channel" title="Huidig kanaal">{{ current if current else '?' }}</span><span class="cp-arrow" {% if not changed %}aria-hidden="true"{% endif %}>{% if changed %}&rarr;{% endif %}</span><span class="channel {{ 'change' if changed else ('keep' if valid else '') }}" title="Voorgesteld kanaal">{{ r.proposal|int if r.proposal is not none else '?' }}</span></div></td>
+      <td class="cp-load">{{ bar(r.util) }}</td>
+      <td class="cp-rf">{% if r.quiet is not none %}<span class="channel keep">{{ r.quiet }}</span><span class="cp-sub">Laagste gemeten belasting</span>{% else %}<span class="muted">Niet gemeten</span>{% endif %}</td>
+      <td>{% if changed %}<span class="cp-action" style="--badge:var(--acc)">&rarr; Naar kanaal {{ r.proposal|int }}</span><span class="cp-sub">{{ r.reason }}</span>{% elif valid %}<span class="cp-action" style="--badge:var(--ok)">&#10003; Behouden</span>{% if r.reason!='Behouden' %}<span class="cp-sub">{{ r.reason }}</span>{% endif %}{% else %}<span class="muted">Onvoldoende gegevens</span>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="5">Geen gegevens beschikbaar.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endfor %}

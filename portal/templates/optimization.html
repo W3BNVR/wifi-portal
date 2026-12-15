@@ -26,12 +26,7 @@
 <div class="card"><div class="hint">WiFi-clients</div><div class="num">{{ result.wifi|length }}</div></div>
 <div class="card"><div class="hint">Drukke radio's (70%+)</div><div class="num">{{ result.radios|rejectattr('util','none')|selectattr('util','ge',70)|list|length if result.radio_measured else '?' }}</div></div>
 </div>
-{% for band,rows in plans.items() %}
-<section class="card"><h2>{{ band }} &mdash; kanaalplan</h2>
-<p class="hint">{% if band=='2,4 GHz' %}Voorstel verdeelt AP's over 1/6/11 (20 MHz). Bij vier AP's is hergebruik nodig. Zonder RF-metingen is dit een voorlopig spreidingsplan, geen bewijs van optimale dekking.{% else %}Voorlopig behouden: kanaalbreedte, DFS en onderlinge dekking moeten eerst worden gecontroleerd voordat kanalen worden veranderd.{% endif %}</p>
-<div class="scroll"><table class="table"><thead><tr><th>Accesspoint</th><th>Huidig</th><th>Belasting</th><th>Rustigste RF-kanaal (20 MHz)</th><th>Voorstel</th><th>Actie</th></tr></thead><tbody>
-{% for r in rows|sort(attribute='name') %}<tr><td><strong>{{ r.name }}</strong></td><td><span class="channel">{{ r.channel if r.channel is not none else '?' }}</span></td><td>{{ bar(r.util) }}</td><td>{% if r.quiet is not none %}<b>{{ r.quiet }}</b>{% else %}<span class="muted">Niet gemeten</span>{% endif %}</td><td><span class="channel {{ 'keep' if r.proposal==r.channel else 'change' }}">{{ r.proposal|int if r.proposal is not none else '?' }}</span></td><td>{{ r.reason }}</td></tr>{% else %}<tr><td colspan="6">Geen gegevens beschikbaar.</td></tr>{% endfor %}
-</tbody></table></div></section>{% endfor %}
+{% include "_optimization_channels.html" %}
 <section class="card"><h2>RF-meetresultaten per accesspoint</h2><p class="hint">Alleen beschikbare Omada-meetresultaten (maximaal 24 uur oud, 20 MHz). Het portaal start geen scans.</p>
 <div class="scanrows">{% for mac,name in aps.items() %}<div class="scanbox"><h3>{{ name }}</h3>
 {% for band,rows in plans.items() %}{% for r in rows if r.mac==mac %}<div class="hint"><b>{{ band }}</b> &middot; {{ 'Scan bezig' if r.status==2 else ('Meetgegevens beschikbaar' if r.scan else 'Geen recente bruikbare metingen') }}</div>{% if r.scan %}<details><summary>{{ r.scan|length }} gemeten kanalen</summary>{% for c,u in r.scan %}<div class="scanline"><b>CH {{ c }}</b>{{ bar(u) }}</div>{% endfor %}</details>{% endif %}{% endfor %}{% endfor %}
