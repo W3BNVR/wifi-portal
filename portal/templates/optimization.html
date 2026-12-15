@@ -1,27 +1,70 @@
 {% extends "base.html" %}
 {% import "_icons.html" as ic %}
 {% block pagetitle %}Netwerkoptimalisatie{% endblock %}
-{% block topmeta %}{{ result.measured }} clients met RSSI · {{ result.radio_measured }} radio's met kanaalbelasting{% endblock %}
+{% block topmeta %}Actuele Omada-meting · alleen advies{% endblock %}
 {% block body %}
-<section class="card">
-<div class="ch"><h2>{{ ic.i('activity', 22) }} Verbeterpunten</h2><a class="ghost2" href="{{ url_for('optimization_page', refresh=1) }}">Nu analyseren</a></div>
-<p class="muted">Advies op basis van actuele Omada-data. Er worden geen netwerkinstellingen gewijzigd. RSSI-grens: {{ threshold }} dBm.</p>
+<style>
+.opt{--green:#16a34a;--amber:#eab308;--orange:#f97316;--red:#dc2626}
+.opt .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-bottom:12px}
+.opt .kpis .card{margin:0;padding:14px}.opt .big{font-size:30px;font-weight:750;line-height:1.2}
+.opt .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}
+.opt .grid .card{margin:0}.opt .panel{margin-top:12px}
+.opt .track{height:13px;border-radius:4px;background:var(--hover);overflow:hidden;display:flex}
+.opt .fill{height:100%;border-radius:4px;display:block}.opt .green{background:var(--green)}.opt .amber{background:var(--amber)}.opt .orange{background:var(--orange)}.opt .red{background:var(--red)}
+.opt .radio{padding:9px 0;border-bottom:1px solid var(--line)}.opt .radio:last-child{border:0}
+.opt .spread{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.opt .small{font-size:12px;color:var(--mute)}.opt .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:8px 0}
+.opt .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.opt .chip{display:inline-block;padding:3px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px;margin:2px}
+.opt .issue{display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px;border-top:1px solid var(--line);padding:9px 0}
+.opt .table{width:100%;border-collapse:collapse;font-size:13px}.opt .table td,.opt .table th{padding:7px;text-align:left;border-bottom:1px solid var(--line)}
+.opt .scroll{overflow-x:auto}.opt details summary{cursor:pointer;font-weight:600}
+.opt .best{color:var(--ok);font-weight:600}.opt .bad{color:var(--err);font-weight:600}
+</style>
+{% macro color(v) %}{{ 'green' if v < 40 else ('amber' if v < 70 else ('orange' if v < 85 else 'red')) }}{% endmacro %}
+{% macro bar(v) %}{% if v is not none %}<div class="track" role="meter" aria-label="Kanaalbelasting" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ v }}"><span class="fill {{ color(v) }}" style="width:{{ v }}%"></span></div>{% else %}<div class="track"></div>{% endif %}{% endmacro %}
+<div class="opt">
+<div class="spread" style="margin-bottom:12px"><span class="muted">Radio's en kanaalgebruik in een oogopslag</span><a class="ghost2" href="{{ url_for('optimization_page', refresh=1) }}">↻ Nu analyseren</a></div>
 {% for error in errors %}<p style="color:var(--warn)">{{ error }}</p>{% endfor %}
-<div class="g2">
-{% for level in ['Hoog','Middel','Info'] %}
-<div class="row"><strong>{{ result.findings|selectattr('level','equalto',level)|list|length }}</strong> · {{ level }}</div>
-{% endfor %}
+{% set measured=result.radios|rejectattr('util','none')|list %}
+{% set busy=measured|selectattr('util','ge',70)|list %}
+{% set weak=result.wifi|rejectattr('rssi','none')|selectattr('rssi','lt',threshold|int)|list %}
+<div class="kpis">
+<div class="card"><div class="small">Accesspoints</div><div class="big">{{ result.radios|map(attribute='name')|unique|list|length }}</div></div>
+<div class="card"><div class="small">Radio's gemeten</div><div class="big">{{ result.radio_measured }}/{{ result.radios|length }}</div></div>
+<div class="card"><div class="small">Hoge kanaalbelasting</div><div class="big" style="color:{{ 'var(--orange)' if busy else 'var(--green)' }}">{{ busy|length if measured else '—' }}</div></div>
+<div class="card"><div class="small">WiFi-clients</div><div class="big">{{ result.wifi|length }}</div></div>
+<div class="card"><div class="small">Zwak signaal</div><div class="big" style="color:{{ 'var(--red)' if weak else 'var(--green)' }}">{{ weak|length if result.measured else '—' }}</div></div>
 </div>
-{% for f in result.findings %}
-<div class="row"><strong style="color:var(--{{ 'err' if f.level == 'Hoog' else ('warn' if f.level == 'Middel' else 'mute') }})">{{ f.level }}</strong> · <strong>{{ f.subject }}</strong><div>{{ f.evidence }}</div><div class="muted">{{ f.advice }}</div></div>
-{% else %}<p class="muted">{% if result.measured or result.radio_measured %}Geen verbeterpunten gevonden binnen de beschikbare metingen.{% else %}Onvoldoende meetgegevens voor een beoordeling.{% endif %}</p>{% endfor %}
+<section class="card">
+<h2>Kanaalbelasting per frequentieband</h2>
+<div class="legend"><span><i class="dot green"></i>0–39% rustig</span><span><i class="dot amber"></i>40–69% gemiddeld</span><span><i class="dot orange"></i>70–84% druk</span><span><i class="dot red"></i>85–100% zwaar belast</span></div>
+<div class="grid">
+{% for band in ['2,4 GHz','5 GHz','6 GHz'] %}
+{% set radios=result.radios|selectattr('band','equalto',band)|list %}
+{% if radios or band != '6 GHz' %}
+<div style="min-width:0"><h3>{{ band }}</h3>
+{% for r in radios %}
+<div class="radio"><div class="spread"><strong>{{ r.name }}</strong><b>{{ '%g'|format(r.util) ~ '%' if r.util is not none else '—' }}</b></div>
+{{ bar(r.util) }}<div class="spread small"><span>Kanaal {{ r.channel if r.channel is not none else '—' }}</span><span>{{ r.clients if r.clients is not none else '—' }} clients</span></div></div>
+{% else %}<p class="small">Geen radiogegevens beschikbaar.</p>{% endfor %}
+</div>{% endif %}{% endfor %}
+</div></section>
+<section class="card panel"><h2>Vergelijking per accesspoint</h2><p class="small">Groen gemarkeerd: laagste gemeten belasting binnen dit AP. Dit is geen automatische bandkeuze; bereik en clientondersteuning tellen ook mee.</p>
+<div class="grid">{% for ap in result.radios|groupby('name') %}{% set known=ap.list|rejectattr('util','none')|sort(attribute='util')|list %}
+<div><h3>{{ ap.grouper }}</h3>{% for r in ap.list %}<div class="radio"><div class="spread"><span>{{ r.band }} · CH {{ r.channel }}</span><strong>{{ '%g'|format(r.util) ~ '%' if r.util is not none else '—' }}</strong></div>{{ bar(r.util) }}{% if known|length > 1 and r.util is not none and r.util == known[0].util %}<span class="small best">Rustigste gemeten band</span>{% endif %}</div>{% endfor %}</div>
+{% else %}<p class="small">Geen AP-data.</p>{% endfor %}</div></section>
+<section class="card panel"><h2>Kanaalverdeling &amp; advies</h2><p class="small">AP's op dezelfde band zijn normaal. Gelijke of overlappende kanalen kunnen concurreren als de dekking overlapt.</p>
+{% for band in ['2,4 GHz','5 GHz','6 GHz'] %}{% set radios=result.radios|selectattr('band','equalto',band)|rejectattr('channel','none')|list %}{% if radios %}
+<div class="radio"><strong>{{ band }}</strong>
+{% for ch in radios|groupby('channel') %}<div class="spread" style="margin-top:5px"><span><b>CH {{ ch.grouper }}</b> {% for r in ch.list %}<span class="chip">{{ r.name }}</span>{% endfor %}</span><span class="{{ 'bad' if ch.list|length > 1 else 'best' }}">{{ ch.list|length }} AP{{ 's · gedeeld' if ch.list|length > 1 else ' · uniek' }}</span></div>
+{% if ch.list|length > 1 %}<div class="small">Advies: controleer onderlinge dekking; bij overlap verdeel deze AP's over verschillende rustige kanalen. {% if band=='2,4 GHz' %}Gebruik bij voorkeur 20 MHz en plan 1/6/11.{% else %}Controleer kanaalbreedte, DFS en toegestane kanalen.{% endif %}</div>{% endif %}{% endfor %}</div>{% endif %}{% endfor %}
+{% if not result.radios %}<p class="small">Geen kanaalgegevens beschikbaar.</p>{% endif %}
 </section>
-<section class="card"><h2>Kanalen en accesspoints</h2>
-<div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr><th>AP</th><th>Band</th><th>Kanaal</th><th>Bezetting</th><th>Clients</th></tr></thead><tbody>
-{% for r in result.radios %}<tr><td>{{ r.name }}</td><td>{{ r.band }}</td><td>{{ r.channel if r.channel is not none else '—' }}</td><td>{{ r.util if r.util is not none else '—' }}{% if r.util is not none %}%{% endif %}</td><td>{{ r.clients if r.clients is not none else '—' }}</td></tr>{% else %}<tr><td colspan="5">Geen radiogegevens beschikbaar.</td></tr>{% endfor %}
-</tbody></table></div></section>
-<section class="card"><h2>WiFi-clients</h2><div style="overflow-x:auto"><table style="width:100%;text-align:left"><thead><tr><th>Apparaat</th><th>Accesspoint</th><th>RSSI</th></tr></thead><tbody>
-{% for c in result.wifi %}<tr><td>{{ c.name }}</td><td>{{ c.ap }}</td><td>{{ c.rssi if c.rssi is not none else 'Onbekend' }}{% if c.rssi is not none %} dBm{% endif %}</td></tr>{% else %}<tr><td colspan="3">Geen actieve draadloze clients beschikbaar.</td></tr>{% endfor %}
-</tbody></table></div></section>
-<section class="card"><h2>Niet beoordeeld</h2><p class="muted">Kanaalbreedte, zendvermogen, roaming, retries, DHCP-capaciteit en beveiliging worden niet automatisch beoordeeld zonder betrouwbare aanvullende meetgegevens. Een momentopname is geen bewijs van structurele interferentie.</p></section>
+<div class="grid panel"><section class="card"><h2>Signaalkwaliteit</h2>{% set groups=[('Sterk (≥ −60)',result.wifi|rejectattr('rssi','none')|selectattr('rssi','ge',-60)|list|length,'green'),('Redelijk (−72 tot −60)',result.wifi|rejectattr('rssi','none')|selectattr('rssi','ge',-72)|selectattr('rssi','lt',-60)|list|length,'amber'),('Zwak (−80 tot −72)',result.wifi|rejectattr('rssi','none')|selectattr('rssi','ge',-80)|selectattr('rssi','lt',-72)|list|length,'orange'),('Zeer zwak (< −80)',result.wifi|rejectattr('rssi','none')|selectattr('rssi','lt',-80)|list|length,'red')] %}
+{% for label,n,col in groups %}<div class="radio"><div class="spread"><span>{{ label }} dBm</span><b>{{ n }}</b></div><div class="track"><span class="fill {{ col }}" style="width:{{ (100*n/result.measured)|round(1) if result.measured else 0 }}%"></span></div></div>{% endfor %}<p class="small">{{ result.measured }} gemeten · {{ result.wifi|length-result.measured }} onbekend</p></section>
+<section class="card"><h2>Verbeterpunten</h2>{% for f in result.findings[:8] %}<div class="issue"><strong style="color:{{ 'var(--red)' if f.level=='Hoog' else ('var(--orange)' if f.level=='Middel' else 'var(--mute)') }}">{{ f.level }}</strong><div><b>{{ f.subject }}</b><div class="small">{{ f.evidence }}</div><div>{{ f.advice }}</div></div></div>{% else %}<p class="small">Geen bevindingen in beschikbare gegevens.</p>{% endfor %}{% if result.findings|length>8 %}<details><summary>{{ result.findings|length-8 }} overige bevindingen</summary>{% for f in result.findings[8:] %}<div class="issue"><b>{{ f.level }}</b><div><b>{{ f.subject }}</b><div class="small">{{ f.evidence }}</div>{{ f.advice }}</div></div>{% endfor %}</details>{% endif %}</section></div>
+<section class="card panel"><details><summary>Alle WiFi-clients ({{ result.wifi|length }})</summary><div class="scroll"><table class="table"><thead><tr><th>Apparaat</th><th>AP</th><th>RSSI</th></tr></thead><tbody>{% for c in result.wifi %}<tr><td>{{ c.name }}</td><td>{{ c.ap }}</td><td>{{ c.rssi if c.rssi is not none else '—' }}{% if c.rssi is not none %} dBm{% endif %}</td></tr>{% endfor %}</tbody></table></div></details></section>
+<p class="small">Momentopname. Niet gemeten: kanaalbreedte, naburige netwerken, zendvermogen en roaming. Er worden geen instellingen gewijzigd.</p>
+</div>
 {% endblock %}
