@@ -198,6 +198,31 @@ def _homey():
     return url.rstrip("/"), (tok or "").strip().strip("\"'")
 
 
+HOMEY_VAR = os.environ.get("HOMEY_VAR", "Netwerkmelding")
+_VAR_ID = {}
+
+
+def _homey_req(url, tok, method, path, body=None):
+    req = urllib.request.Request(url + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read() or b"null")
+
+
+def _homey_var(url, tok):
+    """Id van de tekst-variabele HOMEY_VAR in Homey Logic; maakt hem aan als hij er nog niet is."""
+    if _VAR_ID.get(url):
+        return _VAR_ID[url]
+    vs = _homey_req(url, tok, "GET", "/api/manager/logic/variable") or {}
+    v = next((x for x in vs.values() if x.get("name") == HOMEY_VAR and x.get("type") == "string"), None)
+    if not v:
+        v = _homey_req(url, tok, "POST", "/api/manager/logic/variable",
+                       {"name": HOMEY_VAR, "type": "string", "value": ""})
+    _VAR_ID[url] = v["id"]
+    return v["id"]
+
+
 def notify(kind, text, force=False):
     c = A.cfg()
     if not force and kind not in (c.get("notify_kinds") or list(NOTIFY_KINDS)):
@@ -205,16 +230,18 @@ def notify(kind, text, force=False):
     url, tok = _homey()
     if not (url and tok):
         return False, "geen Homey-adres of -sleutel"
-    req = urllib.request.Request(f"{url}/api/manager/notifications/notification", method="POST",
-                                 data=json.dumps({"excerpt": f"Netwerk: {text}"}).encode(),
-                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    # De Homey Web API kan zelf geen meldingen maken; de portal vult daarom de Logic-variabele
+    # HOMEY_VAR (tekst) en de Homey-Flow "Als <variabele> verandert" stuurt de melding/push door.
+    # Tijd vooraan, zodat twee gelijke meldingen na elkaar de Flow toch allebei starten.
     try:
-        urllib.request.urlopen(req, timeout=10).read()
+        vid = _homey_var(url, tok)
+        _homey_req(url, tok, "PUT", f"/api/manager/logic/variable/{vid}",
+                   {"value": f"{time.strftime('%H:%M')} Netwerk: {text}"})
         return True, "verstuurd"
     except Exception as e:  # noqa: BLE001
         msg = str(e)
         if "403" in msg or "401" in msg:
-            msg += " — de API-sleutel heeft het recht 'Meldingen' (homey.notifications) nodig"
+            msg += " — de API-sleutel heeft het recht 'Logic' (homey.logic) nodig"
         try:
             db.log(None, "fout", f"Homey-melding mislukt: {msg[:200]}", "gezondheid")
         except Exception:  # noqa: BLE001

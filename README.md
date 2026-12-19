@@ -78,6 +78,17 @@ en koppelingen). Hij draait in dezelfde container, gebruikt dezelfde Omada-gegev
 `/data/netmap`. Voor Docker op de kaart staat in de compose-bestanden een kleine alleen-lezen
 `docker-proxy` (tecnativa/docker-socket-proxy) mee, zonder poort naar buiten; laat hem weg als je dat niet wilt. Zie [`portal/netmap/README.md`](portal/netmap/README.md).
 
+## Homey-meldingen
+
+Homey's Web API kan van buitenaf geen meldingen maken. De portal zet daarom de tekst van elke melding
+(met de tijd ervoor) in een Logic-variabele `Netwerkmelding` (type tekst; andere naam via `HOMEY_VAR`).
+Bestaat die nog niet, dan maakt de portal hem zelf aan. Maak in Homey één Flow:
+
+- *Wanneer*: Logic → *Variabele is veranderd* → `Netwerkmelding`
+- *Dan*: Tijdlijn → *Maak een melding* en/of Mobiel → *Stuur een pushbericht*, met de variabele als tekst
+
+De API-sleutel (portal → Instellingen → Homey) heeft daarvoor het recht *Logic* nodig.
+
 ## Homey-widget
 
 `homey-widget/` is een Homey Pro-app met een dashboardwidget *Wifi-apparaat aanmelden*:
